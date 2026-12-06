@@ -1,0 +1,308 @@
+{
+  "destinations": [
+    {
+      "name": "Dhaka",
+      "slug": "dhaka",
+      "description": "Historic Mughal monuments, Sadarghat Buriganga riverfront life, and Panam Nagar Jamdani artisan heritage in Bangladesh's capital region."
+    },
+    {
+      "name": "Sylhet",
+      "slug": "sylhet",
+      "description": "Lush terraced tea gardens, Ratargul freshwater swamp forest, Jaflong emerald rivers, and Lawachara rainforest in northeastern Bangladesh."
+    },
+    {
+      "name": "Sundarbans",
+      "slug": "sundarbans",
+      "description": "UNESCO World Heritage mangrove delta, Royal Bengal Tiger tidal creeks, and historic Bagerhat mosques in southern Bangladesh."
+    },
+    {
+      "name": "Cox's Bazar",
+      "slug": "coxs-bazar",
+      "description": "The world's longest natural sea beach, scenic Marine Drive cliffs, and Saint Martin's coral island in southeastern Bangladesh."
+    },
+    {
+      "name": "Bandarban",
+      "slug": "bandarban",
+      "description": "Cloud-kissed Chittagong Hill Tracts ridges, Boga Lake, Sangu River boats, and indigenous highland villages across Bangladesh."
+    },
+    {
+      "name": "Darjeeling",
+      "slug": "darjeeling",
+      "description": "Right across northern Bangladesh's Panchagarh border: misty Himalayan tea estates, Tiger Hill sunrises, and Sikkim monasteries in India."
+    },
+    {
+      "name": "Kathmandu",
+      "slug": "kathmandu",
+      "description": "A short flight north of Bangladesh: UNESCO Kathmandu Valley temples, Bhaktapur courtyards, and Pokhara Annapurna foothill trails in Nepal."
+    }
+  ],
+  "tours": [
+    {
+      "slug": "dhaka-old-dhaka-dawn-heritage-walk",
+      "title": "Old Dhaka Dawn Heritage & Buriganga Boat Walk",
+      "destination": "dhaka",
+      "excerpt": "Walk through Lalbagh Fort, Ahsan Manzil, and Shankhari Bazar at sunrise before crossing the Buriganga River by wooden boat.",
+      "description": "Experience Dhaka before the midday bustle as morning light hits the terracotta domes of Star Mosque and the pink facade of Ahsan Manzil. Your local heritage guide leads you through Shankhari Bazar artisan lanes and Sadarghat's iconic wooden boat landings, concluding with traditional Bakarkhani and spiced tea.",
+      "duration_days": 1,
+      "meeting_point": "Curzon Hall Main Gate, Dhaka University, Dhaka",
+      "highlights": [
+        "Guided sunrise walk around Lalbagh Fort and Curzon Hall",
+        "Wooden country-boat crossing on the Buriganga River at Sadarghat",
+        "Shankhari Bazar heritage lane walk and Old Dhaka breakfast tasting"
+      ],
+      "departures": [
+        { "offset_days": -10, "hour_utc": 1, "price_cents": 5900, "capacity": 12, "booked_seats": 4, "status": "active" },
+        { "offset_days": 7, "hour_utc": 1, "price_cents": 5900, "capacity": 12, "booked_seats": 2, "status": "active" },
+        { "offset_days": 16, "hour_utc": 1, "price_cents": 6500, "capacity": 3, "booked_seats": 0, "status": "active" },
+        { "offset_days": 30, "hour_utc": 1, "price_cents": 6500, "capacity": 12, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "dhaka-sonargaon-panam-nagar-jamdani-trail",
+      "title": "Sonargaon Panam Nagar & Jamdani Weaving Trail",
+      "destination": "dhaka",
+      "excerpt": "Explore the deserted merchant street of Panam Nagar, 16th-century Goaldi Mosque, and master Jamdani weavers along the Shitalakshya.",
+      "description": "Travel southeast from Dhaka to Bengal's medieval capital at Sonargaon. Stroll past the ornate colonial mansions of Panam Nagar, admire Sultanate brick carving at Goaldi Mosque, and visit a riverside weaving collective to watch UNESCO-recognized Jamdani muslin crafted on pit looms.",
+      "duration_days": 1,
+      "meeting_point": "Gulistan Zero Point Tour Pickup Bay, Dhaka",
+      "highlights": [
+        "Architectural walk along historic Panam Nagar merchant street",
+        "Visit to Sultanate-era Goaldi Mosque and Folk Arts Museum",
+        "Live Jamdani handloom demonstration with riverside lunch"
+      ],
+      "departures": [
+        { "offset_days": 10, "hour_utc": 2, "price_cents": 11500, "capacity": 10, "booked_seats": 3, "status": "active" },
+        { "offset_days": 22, "hour_utc": 2, "price_cents": 11500, "capacity": 10, "booked_seats": 0, "status": "active" },
+        { "offset_days": 42, "hour_utc": 2, "price_cents": 12500, "capacity": 10, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "sylhet-ratargul-swamp-jaflong-river-trail",
+      "title": "Sylhet Ratargul Swamp & Jaflong Emerald River Trail",
+      "destination": "sylhet",
+      "excerpt": "Glide by silent paddle boat beneath Ratargul's submerged swamp canopy and cruise the crystal-clear waters of Lalakhal and Jaflong.",
+      "description": "Discover Sylhet's signature water-and-hill landscapes in one effortless route. Drift through the flooded hijal and koroch trees of Ratargul Freshwater Swamp Forest in wooden country boats, continue to the emerald Sari River at Lalakhal, and take in Meghalaya waterfall views from Jaflong's stone banks.",
+      "duration_days": 1,
+      "meeting_point": "Keane Bridge Clock Tower, Surma Riverbank, Sylhet",
+      "highlights": [
+        "Silent country-boat glide inside Ratargul Swamp Forest",
+        "Lalakhal emerald river boat cruise toward the Jaintia foothills",
+        "Jaflong zero-point boulder riverbanks and Sylheti lunch"
+      ],
+      "departures": [
+        { "offset_days": 8, "hour_utc": 2, "price_cents": 8900, "capacity": 12, "booked_seats": 2, "status": "active" },
+        { "offset_days": 20, "hour_utc": 2, "price_cents": 9500, "capacity": 12, "booked_seats": 0, "status": "active" },
+        { "offset_days": 36, "hour_utc": 2, "price_cents": 9500, "capacity": 12, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "sylhet-srimangal-lawachara-tea-estate-tour",
+      "title": "Srimangal Lawachara Rainforest & Tea Estate Walk",
+      "destination": "sylhet",
+      "excerpt": "Spot western hoolock gibbons in Lawachara National Park, cycle through emerald tea gardens, and taste Srimangal's famous seven-layer tea.",
+      "description": "Spend two tranquil days in Bangladesh's tea capital. Track wildlife at dawn with a park naturalist inside Lawachara tropical rainforest, wander across terraced tea estates and Baikka Beel wetland sanctuary, and learn how Srimangal's signature layered tea is brewed.",
+      "duration_days": 2,
+      "meeting_point": "Srimangal Railway Station Main Gate, Moulvibazar",
+      "highlights": [
+        "Early-morning wildlife walk in Lawachara National Park",
+        "Guided tea garden trail and Baikka Beel migratory bird watch",
+        "Authentic Srimangal seven-layer tea tasting and eco-resort stay"
+      ],
+      "departures": [
+        { "offset_days": 11, "hour_utc": 2, "price_cents": 14900, "capacity": 10, "booked_seats": 2, "status": "active" },
+        { "offset_days": 26, "hour_utc": 2, "price_cents": 14900, "capacity": 10, "booked_seats": 0, "status": "active" },
+        { "offset_days": 45, "hour_utc": 2, "price_cents": 15900, "capacity": 10, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "sundarbans-mangrove-wildlife-river-cruise",
+      "title": "Sundarbans Mangrove & Wildlife River Cruise",
+      "destination": "sundarbans",
+      "excerpt": "Three-day expedition aboard a comfortable river cruiser into Kotka, Kochikhali, and Jamtola beach in the world's largest mangrove forest.",
+      "description": "Sail deep into the UNESCO-listed Sundarbans mangrove channels from Khulna with licensed forest department guards and wildlife naturalists. Cruise quiet tidal creeks at dawn in silent rowboats, walk wooden canopy trails at Harbaria and Kotka, and watch spotted deer, estuarine crocodiles, and river dolphins.",
+      "duration_days": 3,
+      "meeting_point": "Khulna BIWTA Launch Terminal Gate 1, Khulna",
+      "highlights": [
+        "Three days cruising deep Sundarbans rivers to Kotka and Kochikhali",
+        "Dawn silent-creek canoe excursions with forest rangers",
+        "Full-board cabin accommodation and freshly cooked coastal cuisine"
+      ],
+      "departures": [
+        { "offset_days": 14, "hour_utc": 2, "price_cents": 29500, "capacity": 8, "booked_seats": 8, "status": "active" },
+        { "offset_days": 28, "hour_utc": 2, "price_cents": 29500, "capacity": 8, "booked_seats": 2, "status": "active" },
+        { "offset_days": 49, "hour_utc": 2, "price_cents": 31500, "capacity": 8, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "sundarbans-bagerhat-sixty-dome-eco-trail",
+      "title": "Bagerhat Sixty Dome Mosque & Mongla Mangrove Trail",
+      "destination": "sundarbans",
+      "excerpt": "Pair UNESCO-listed 15th-century brick architecture in Bagerhat with a guided day boat safari through Karamjal mangrove boardwalks.",
+      "description": "Step back into the 15th-century Khalifatabad mosque city founded by Khan Jahan Ali before heading downriver to Mongla. Explore the sixty-domed Shait Gumbad Mosque and Nine Dome Mosque, then cross the Pashur River to walk Karamjal's mangrove canopy boardwalk.",
+      "duration_days": 2,
+      "meeting_point": "Mongla Tourist Jetty, Bagerhat",
+      "highlights": [
+        "Guided tour of Shait Gumbad Mosque UNESCO World Heritage site",
+        "Pashur River boat crossing and Karamjal mangrove boardwalk",
+        "Overnight riverside eco-lodge near Mongla Port"
+      ],
+      "departures": [
+        { "offset_days": -4, "hour_utc": 2, "price_cents": 17500, "capacity": 16, "booked_seats": 9, "status": "active" },
+        { "offset_days": 9, "hour_utc": 2, "price_cents": 17500, "capacity": 16, "booked_seats": 5, "status": "active" },
+        { "offset_days": 24, "hour_utc": 2, "price_cents": 18500, "capacity": 16, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "coxs-bazar-marine-drive-inani-coast-tour",
+      "title": "Cox's Bazar Marine Drive & Inani Coral Coast Tour",
+      "destination": "coxs-bazar",
+      "excerpt": "Travel the scenic 80km coastal Marine Drive past Himchhari cliffs, Inani boulder shores, and Ramu's historic wooden monasteries.",
+      "description": "Experience the dramatic meeting of emerald hills and the Bay of Bengal along Cox's Bazar's iconic Marine Drive. Climb Himchhari hilltop viewpoints, walk across ancient coral boulders at Inani Beach during low tide, visit Ramu's carved Rakhine temples, and catch sunset at Kolatoli.",
+      "duration_days": 1,
+      "meeting_point": "Sugandha Beach Point Roundabout, Cox's Bazar",
+      "highlights": [
+        "Full-day scenic coastal drive along Marine Drive to Teknaf foothills",
+        "Low-tide exploration of Inani coral stones and Himchhari viewpoint",
+        "Ramu Buddhist temple heritage stop and fresh Bay seafood lunch"
+      ],
+      "departures": [
+        { "offset_days": 6, "hour_utc": 3, "price_cents": 11500, "capacity": 14, "booked_seats": 5, "status": "active" },
+        { "offset_days": 21, "hour_utc": 3, "price_cents": 11500, "capacity": 14, "booked_seats": 0, "status": "active" },
+        { "offset_days": 38, "hour_utc": 3, "price_cents": 12500, "capacity": 14, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "coxs-bazar-saint-martins-island-coral-voyage",
+      "title": "Saint Martin's Island & Teknaf Coastal Voyage",
+      "destination": "coxs-bazar",
+      "excerpt": "Sail across the Naf River estuary to Bangladesh's only coral island, explore Chhera Dwip reefs, and dine beneath coconut palms.",
+      "description": "Board a morning sea vessel from Teknaf or Cox's Bazar jetty toward the turquoise waters of Narikel Jinjira (Saint Martin's Island). Cycle along quiet sandy paths shaded by coconut groves, walk at low tide to secluded Chhera Dwip, and stargaze along the tranquil western shore.",
+      "duration_days": 3,
+      "meeting_point": "Teknaf Damdamiya Tourist Ship Jetty, Cox's Bazar",
+      "highlights": [
+        "Round-trip tourist ship passage across the Bay of Bengal",
+        "Low-tide reef walk to Chhera Dwip southern coral islet",
+        "Two nights beachfront eco-cottage and grilled coral-coast dinner"
+      ],
+      "departures": [
+        { "offset_days": 13, "hour_utc": 2, "price_cents": 26500, "capacity": 10, "booked_seats": 2, "status": "active" },
+        { "offset_days": 29, "hour_utc": 2, "price_cents": 26500, "capacity": 10, "booked_seats": 0, "status": "active" },
+        { "offset_days": 47, "hour_utc": 2, "price_cents": 27500, "capacity": 10, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "bandarban-nilgiri-chimbuk-clouds-expedition",
+      "title": "Nilgiri Clouds & Chimbuk Hill Ridge Expedition",
+      "destination": "bandarban",
+      "excerpt": "Ride 4x4 Chander Gari jeeps up to misty Nilgiri summit, cruise the Sangu River canyon, and visit Golden Temple hilltop shrines.",
+      "description": "Ascend Bandarban's dramatic Arakan ridge roads in classic hill-tract open jeeps. Watch clouds drift below your feet at Nilgiri and Chimbuk viewpoints, stop by Shoilo Propat spring waterfall, and glide between steep forested cliffs on a traditional engine boat along the Sangu River.",
+      "duration_days": 2,
+      "meeting_point": "Bandarban Central Bus Terminal Tourism Counter, Bandarban",
+      "highlights": [
+        "Sunrise above the sea of clouds at Nilgiri and Chimbuk peaks",
+        "Scenic Sangu River wooden boat ride past Marma riverside villages",
+        "Visit to Buddha Dhatu Jadi (Golden Temple) and Meghla Lake"
+      ],
+      "departures": [
+        { "offset_days": 12, "hour_utc": 2, "price_cents": 16500, "capacity": 12, "booked_seats": 4, "status": "active" },
+        { "offset_days": 25, "hour_utc": 2, "price_cents": 16500, "capacity": 12, "booked_seats": 0, "status": "active" },
+        { "offset_days": 44, "hour_utc": 2, "price_cents": 17500, "capacity": 12, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "bandarban-boga-lake-keokradong-highland-trek",
+      "title": "Boga Lake & Keokradong Highland Trek",
+      "destination": "bandarban",
+      "excerpt": "Trek through bamboo ridges from Ruma Bazar to sapphire-blue Boga Lake and summit Chingri Waterfall and Keokradong peak.",
+      "description": "Challenge yourself on Bangladesh's classic Chittagong Hill Tracts adventure. Journey up from Ruma Bazar to the high-altitude crater-like waters of Boga Lake, stay in traditional Bawm community homestays, and hike past Chingri Jhorna cascades toward Keokradong ridge.",
+      "duration_days": 3,
+      "meeting_point": "Ruma Bazar Tourist Police Checkpost, Bandarban",
+      "highlights": [
+        "Guided hill trek to high-altitude Boga Lake and Chingri Waterfall",
+        "Authentic Bawm village homestay dinners by campfire",
+        "Summit ridge hike with panoramic views across eastern hills"
+      ],
+      "departures": [
+        { "offset_days": 19, "hour_utc": 1, "price_cents": 28500, "capacity": 8, "booked_seats": 1, "status": "active" },
+        { "offset_days": 34, "hour_utc": 1, "price_cents": 28500, "capacity": 8, "booked_seats": 0, "status": "active" },
+        { "offset_days": 54, "hour_utc": 1, "price_cents": 29500, "capacity": 8, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "darjeeling-tiger-hill-tea-estate-heritage-walk",
+      "title": "Darjeeling Tiger Hill Sunrise & Tea Estate Trail",
+      "destination": "darjeeling",
+      "excerpt": "Cross from northern Bangladesh via Siliguri for golden Kanchenjunga sunrises at Tiger Hill, Toy Train heritage rides, and Happy Valley tea.",
+      "description": "An easy regional mountain escape just north of Banglabandha border. Wake before dawn for panoramic views of Mount Kanchenjunga from Tiger Hill, ride the UNESCO Darjeeling Himalayan Toy Train, and sample first-flush Orthodox Darjeeling tea inside historic hillside plantations.",
+      "duration_days": 2,
+      "meeting_point": "Chowrasta Mall Road Fountain, Darjeeling (Pickup from NJP/Siliguri)",
+      "highlights": [
+        "Dawn viewpoint excursion to Tiger Hill facing Kanchenjunga",
+        "UNESCO Darjeeling Himalayan Railway steam loop ride",
+        "Happy Valley Tea Estate tasting and Ghoom Monastery visit"
+      ],
+      "departures": [
+        { "offset_days": 15, "hour_utc": 3, "price_cents": 22000, "capacity": 10, "booked_seats": 2, "status": "active" },
+        { "offset_days": 32, "hour_utc": 3, "price_cents": 22000, "capacity": 10, "booked_seats": 0, "status": "active" },
+        { "offset_days": 52, "hour_utc": 3, "price_cents": 23500, "capacity": 10, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "darjeeling-kalimpong-sikkim-mountain-loop",
+      "title": "Kalimpong & Gangtok Himalayan Monastery Loop",
+      "destination": "darjeeling",
+      "excerpt": "Four-day eastern Himalayan circuit linking Kalimpong pine ridges, Teesta River valleys, Rumtek Monastery, and high-altitude Tsomgo Lake.",
+      "description": "Designed for travelers departing Bangladesh via Siliguri corridor, this four-day loop winds through the Teesta River gorge into Kalimpong and Gangtok. Visit centuries-old Tibetan Buddhist monasteries, browse orchid nurseries, and ascend toward snow-rimmed Tsomgo glacial lake.",
+      "duration_days": 4,
+      "meeting_point": "Bagdogra / Siliguri Junction Traveler Hub, West Bengal",
+      "highlights": [
+        "Rumtek Monastery and Enchey spiritual heritage walk in Gangtok",
+        "High-altitude excursion to glacial Tsomgo Lake",
+        "Kalimpong pine ridges, Deolo Hill, and Teesta riverside stops"
+      ],
+      "departures": [
+        { "offset_days": 18, "hour_utc": 3, "price_cents": 49000, "capacity": 10, "booked_seats": 2, "status": "active" },
+        { "offset_days": 40, "hour_utc": 3, "price_cents": 49000, "capacity": 10, "booked_seats": 0, "status": "active" },
+        { "offset_days": 60, "hour_utc": 3, "price_cents": 51000, "capacity": 10, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "kathmandu-valley-unesco-heritage-explorer",
+      "title": "Kathmandu & Bhaktapur UNESCO Heritage Explorer",
+      "destination": "kathmandu",
+      "excerpt": "Just 75 minutes by air from Dhaka: explore Patan and Bhaktapur Durbar Squares, Boudhanath Stupa, and Nagarkot Himalayan dawn.",
+      "description": "Discover the timeless Newari woodcarving and brick courtyards of Nepal's Kathmandu Valley on an ideal long-weekend getaway from Dhaka. Spin prayer wheels at Boudhanath Stupa, wander medieval Bhaktapur pottery squares, and watch sunrise paint the Langtang range from Nagarkot.",
+      "duration_days": 2,
+      "meeting_point": "Thamel Mandala Street Gate, Kathmandu",
+      "highlights": [
+        "Guided heritage walks across Bhaktapur and Patan Durbar Squares",
+        "Sunset kora circumambulation around Boudhanath Great Stupa",
+        "Nagarkot ridge sunrise panorama and traditional Newari dinner"
+      ],
+      "departures": [
+        { "offset_days": -15, "hour_utc": 3, "price_cents": 34000, "capacity": 14, "booked_seats": 6, "status": "active" },
+        { "offset_days": 17, "hour_utc": 3, "price_cents": 34000, "capacity": 14, "booked_seats": 1, "status": "active" },
+        { "offset_days": 46, "hour_utc": 3, "price_cents": 36000, "capacity": 14, "booked_seats": 0, "status": "active" }
+      ]
+    },
+    {
+      "slug": "kathmandu-pokhara-annapurna-sunrise-trek",
+      "title": "Pokhara & Poon Hill Annapurna Sunrise Trek",
+      "destination": "kathmandu",
+      "excerpt": "Four-day guided Himalayan foothill trek from Pokhara through rhododendron forests to Poon Hill facing Annapurna and Dhaulagiri.",
+      "description": "Fly or drive from Kathmandu to lakeside Pokhara before trekking stone staircases through Gurung villages of Ulleri and Ghorepani. Climb Poon Hill at dawn for sweeping views across Dhaulagiri, Annapurna South, and Machhapuchhre, returning to Phewa Lake for a relaxing final evening.",
+      "duration_days": 4,
+      "meeting_point": "Lakeside Hallan Chowk Expedition Desk, Pokhara",
+      "highlights": [
+        "Sunrise panorama of Annapurna and Dhaulagiri from Poon Hill (3,210m)",
+        "Rhododendron forest trails and cozy Himalayan teahouse lodges",
+        "Phewa Lake boat excursion and World Peace Pagoda stop"
+      ],
+      "departures": [
+        { "offset_days": 23, "hour_utc": 2, "price_cents": 64000, "capacity": 10, "booked_seats": 3, "status": "active" },
+        { "offset_days": 41, "hour_utc": 2, "price_cents": 64000, "capacity": 10, "booked_seats": 0, "status": "active" },
+        { "offset_days": 58, "hour_utc": 2, "price_cents": 66000, "capacity": 10, "booked_seats": 0, "status": "active" }
+      ]
+    }
+  ]
+}

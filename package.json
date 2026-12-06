@@ -1,0 +1,13 @@
+{
+  "name": "tour-booking-assignment",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Layered WordPress Tour Booking Plugin assignment with Docker Compose runtime.",
+  "type": "module",
+  "scripts": {
+    "start": "node bin/start.mjs",
+    "stop": "docker compose down",
+    "clean": "docker compose down -v",
+    "test:task0": "node tests/task-0.test.mjs"
+  }
+}

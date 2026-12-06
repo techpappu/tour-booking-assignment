@@ -1,0 +1,311 @@
+/* Tour Booking Plugin Styles */
+
+.tb-catalog-wrap,
+.tb-single-tour-panel {
+	margin: 1.5rem 0;
+	font-family: inherit;
+	color: inherit;
+}
+
+.tb-catalog-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+	margin-bottom: 1.5rem;
+	padding: 1rem;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+}
+
+.tb-catalog-filters select {
+	padding: 0.45rem 0.75rem;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	background: #ffffff;
+	font-size: 0.95rem;
+}
+
+.tb-tour-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: 1.25rem;
+}
+
+.tb-tour-card {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	border: 1px solid #e2e8f0;
+	border-radius: 10px;
+	background: #ffffff;
+	padding: 1.25rem;
+	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.tb-card-tags,
+.tb-archive-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem;
+	align-items: center;
+	margin-bottom: 0.75rem;
+}
+
+.tb-badge {
+	display: inline-block;
+	padding: 0.2rem 0.6rem;
+	font-size: 0.78rem;
+	font-weight: 600;
+	border-radius: 999px;
+	background: #eff6ff;
+	color: #1d4ed8;
+}
+
+.tb-badge-price {
+	background: #ecfdf5;
+	color: #047857;
+}
+
+.tb-card-title {
+	margin: 0.25rem 0 0.5rem;
+	font-size: 1.2rem;
+	line-height: 1.3;
+}
+
+.tb-card-title a {
+	text-decoration: none;
+	color: #0f172a;
+}
+
+.tb-card-title a:hover {
+	text-decoration: underline;
+}
+
+.tb-card-excerpt {
+	margin: 0 0 1rem;
+	color: #475569;
+	font-size: 0.95rem;
+	line-height: 1.5;
+}
+
+.tb-card-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding-top: 0.9rem;
+	border-top: 1px solid #f1f5f9;
+}
+
+.tb-card-pricing {
+	display: flex;
+	flex-direction: column;
+}
+
+.tb-price-from {
+	font-weight: 700;
+	color: #0f172a;
+}
+
+.tb-open-deps {
+	font-size: 0.82rem;
+	color: #64748b;
+}
+
+.tb-tour-facts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 1rem;
+	padding: 1rem 1.25rem;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+	margin-bottom: 1.5rem;
+}
+
+.tb-fact-item {
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+}
+
+.tb-fact-label {
+	font-size: 0.78rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #64748b;
+}
+
+.tb-fact-value {
+	font-size: 1rem;
+	font-weight: 600;
+	color: #0f172a;
+}
+
+.tb-tour-highlights {
+	margin-bottom: 1.5rem;
+}
+
+.tb-tour-highlights ul {
+	margin: 0.5rem 0 0;
+	padding-left: 1.25rem;
+}
+
+.tb-booking-widget {
+	border: 1px solid #e2e8f0;
+	border-radius: 10px;
+	padding: 1.5rem;
+	background: #ffffff;
+}
+
+.tb-departures-table-wrap {
+	overflow-x: auto;
+	margin-bottom: 1.5rem;
+}
+
+.tb-departures-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.95rem;
+}
+
+.tb-departures-table th,
+.tb-departures-table td {
+	text-align: left;
+	padding: 0.65rem 0.75rem;
+	border-bottom: 1px solid #e2e8f0;
+}
+
+.tb-departures-table th {
+	font-weight: 600;
+	color: #334155;
+	background: #f8fafc;
+}
+
+.tb-status-open {
+	color: #047857;
+	font-weight: 600;
+}
+
+.tb-status-soldout {
+	color: #b91c1c;
+	font-weight: 600;
+}
+
+.tb-form-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 1rem;
+}
+
+.tb-field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+}
+
+.tb-field-full {
+	grid-column: 1 / -1;
+}
+
+.tb-field label {
+	font-size: 0.9rem;
+	font-weight: 600;
+	color: #1e293b;
+}
+
+.tb-field input,
+.tb-field select,
+.tb-field textarea {
+	padding: 0.55rem 0.75rem;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	font-size: 0.95rem;
+	font-family: inherit;
+	background: #ffffff;
+}
+
+.tb-price-preview {
+	padding: 0.55rem 0.75rem;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 6px;
+	font-weight: 700;
+	color: #0f172a;
+}
+
+.tb-form-actions {
+	margin-top: 1.25rem;
+}
+
+.tb-btn {
+	display: inline-block;
+	padding: 0.55rem 1.1rem;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	background: #ffffff;
+	color: #0f172a;
+	font-size: 0.95rem;
+	font-weight: 600;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.tb-btn-primary {
+	background: #0f766e;
+	border-color: #0f766e;
+	color: #ffffff;
+}
+
+.tb-btn-primary:hover {
+	background: #115e59;
+	border-color: #115e59;
+	color: #ffffff;
+}
+
+.tb-btn-primary:disabled {
+	opacity: 0.65;
+	cursor: not-allowed;
+}
+
+.tb-btn-small {
+	padding: 0.3rem 0.7rem;
+	font-size: 0.82rem;
+}
+
+.tb-alert,
+.tb-form-feedback:not(:empty) {
+	margin-top: 1rem;
+	padding: 0.85rem 1rem;
+	border-radius: 6px;
+	font-size: 0.95rem;
+}
+
+.tb-alert-success,
+.tb-feedback-success {
+	background: #ecfdf5;
+	border: 1px solid #a7f3d0;
+	color: #065f46;
+}
+
+.tb-alert-error,
+.tb-feedback-error {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	color: #991b1b;
+}
+
+.tb-empty-state {
+	color: #64748b;
+	font-style: italic;
+}
+
+@media (max-width: 640px) {
+	.tb-form-grid {
+		grid-template-columns: 1fr;
+	}
+}
+

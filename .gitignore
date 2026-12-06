@@ -1,0 +1,10 @@
+node_modules/
+code/*/node_modules/
+.env
+submission.zip
+.tmp/
+*.log
+.DS_Store
+Thumbs.db
+*.pdf
+

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd /var/www/html
+
+echo "[tour-booking] Waiting for MySQL..."
+for i in $(seq 1 45); do
+  if wp db check --allow-root >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+
+WP_PORT="${TB_WP_PORT:-8080}"
+SITE_URL="http://127.0.0.1:${WP_PORT}"
+
+if ! wp core is-installed --allow-root >/dev/null 2>&1; then
+  echo "[tour-booking] Installing WordPress core at ${SITE_URL}..."
+  wp core install \
+    --allow-root \
+    --url="${SITE_URL}" \
+    --title="Tour Booking Demo" \
+    --admin_user="admin" \
+    --admin_password="password" \
+    --admin_email="admin@example.com" \
+    --skip-email
+fi
+
+wp option update home "${SITE_URL}" --allow-root >/dev/null
+wp option update siteurl "${SITE_URL}" --allow-root >/dev/null
+
+if ! wp plugin is-active woocommerce --allow-root >/dev/null 2>&1; then
+  echo "[tour-booking] Activating WooCommerce..."
+  wp plugin activate woocommerce --allow-root
+  wp eval 'delete_transient("_wc_activation_redirect");' --allow-root >/dev/null 2>&1 || true
+fi
+
+if ! wp plugin is-active tour-booking --allow-root >/dev/null 2>&1; then
+  echo "[tour-booking] Activating Tour Booking plugin..."
+  wp plugin activate tour-booking --allow-root
+fi
+
+wp rewrite structure '/%postname%/' --hard --allow-root >/dev/null
+if [ ! -f /var/www/html/.htaccess ]; then
+  cat > /var/www/html/.htaccess <<'HTACCESS'
+# BEGIN WordPress
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteBase /
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+</IfModule>
+# END WordPress
+HTACCESS
+  chown www-data:www-data /var/www/html/.htaccess
+fi
+
+if [ -f /var/www/html/wp-content/tour-booking-fixtures/seed.php ]; then
+  echo "[tour-booking] Running idempotent fixture seed..."
+  wp eval-file /var/www/html/wp-content/tour-booking-fixtures/seed.php --allow-root
+fi
+
+wp rewrite flush --hard --allow-root >/dev/null
+
+mkdir -p /var/www/html/wp-content/uploads
+chown -R www-data:www-data /var/www/html/wp-content/uploads
+
+echo "[tour-booking] WordPress is ready at ${SITE_URL}"
+exec apache2-foreground "$@"

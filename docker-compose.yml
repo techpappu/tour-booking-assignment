@@ -1,0 +1,59 @@
+services:
+  db:
+    image: mysql:8.0
+    command:
+      - --innodb-flush-log-at-trx-commit=2
+      - --skip-log-bin
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${TB_DB_NAME:-wordpress}
+      MYSQL_USER: ${TB_DB_USER:-wordpress}
+      MYSQL_PASSWORD: ${TB_DB_PASSWORD:-wordpress}
+      MYSQL_ROOT_PASSWORD: ${TB_DB_ROOT_PASSWORD:-root}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${TB_DB_ROOT_PASSWORD:-root}"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+      start_period: 5s
+
+  wordpress:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${TB_WP_PORT:-8080}:80"
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: ${TB_DB_USER:-wordpress}
+      WORDPRESS_DB_PASSWORD: ${TB_DB_PASSWORD:-wordpress}
+      WORDPRESS_DB_NAME: ${TB_DB_NAME:-wordpress}
+      WORDPRESS_DEBUG: 1
+      TB_WP_PORT: ${TB_WP_PORT:-8080}
+      WORDPRESS_CONFIG_EXTRA: |
+        if ( ! defined( 'WP_DEBUG_LOG' ) ) {
+            define( 'WP_DEBUG_LOG', true );
+        }
+        if ( ! defined( 'WP_DEBUG_DISPLAY' ) ) {
+            define( 'WP_DEBUG_DISPLAY', false );
+        }
+    volumes:
+      - wp_data:/var/www/html
+      - ./code/tour-booking:/var/www/html/wp-content/plugins/tour-booking
+      - ./fixtures:/var/www/html/wp-content/tour-booking-fixtures:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/wp-json/tour-booking/v1/health | grep -q '\"ok\":true'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+volumes:
+  db_data:
+  wp_data:
