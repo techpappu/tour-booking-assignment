@@ -98,6 +98,8 @@
 		var seatsInput = widget.querySelector('.tb-seats-input');
 		var feedback = widget.querySelector('.tb-form-feedback');
 		var submitBtn = widget.querySelector('.tb-submit-btn');
+		var wooBtn = widget.querySelector('.tb-wc-checkout-btn');
+		var activeMode = 'direct';
 
 		if (select) {
 			select.addEventListener('change', function () {
@@ -111,6 +113,17 @@
 		}
 		updateWidgetPricing(widget);
 
+		if (submitBtn) {
+			submitBtn.addEventListener('click', function () {
+				activeMode = 'direct';
+			});
+		}
+		if (wooBtn) {
+			wooBtn.addEventListener('click', function () {
+				activeMode = 'woocommerce';
+			});
+		}
+
 		if (!form || !window.fetch || !window.tbBookingConfig || !window.tbBookingConfig.restUrl) {
 			return;
 		}
@@ -121,6 +134,10 @@
 			var cfg = window.tbBookingConfig;
 			var i18n = cfg.i18n || {};
 			var formData = new FormData(form);
+			var submitter = event.submitter || null;
+			var isWooMode = (submitter && submitter.classList && submitter.classList.contains('tb-wc-checkout-btn')) ||
+				(!submitter && activeMode === 'woocommerce');
+			var targetUrl = (isWooMode && cfg.checkoutHoldUrl) ? cfg.checkoutHoldUrl : cfg.restUrl;
 
 			var payload = {
 				departure_id: parseInt(String(formData.get('departure_id') || '0'), 10),
@@ -133,7 +150,15 @@
 
 			if (submitBtn) {
 				submitBtn.disabled = true;
-				submitBtn.textContent = i18n.submitting || 'Submitting booking...';
+				if (!isWooMode) {
+					submitBtn.textContent = i18n.submitting || 'Submitting booking...';
+				}
+			}
+			if (wooBtn) {
+				wooBtn.disabled = true;
+				if (isWooMode) {
+					wooBtn.textContent = i18n.reservingHold || 'Creating checkout hold...';
+				}
 			}
 			if (feedback) {
 				feedback.textContent = '';
@@ -147,7 +172,7 @@
 				headers['X-WP-Nonce'] = cfg.restNonce;
 			}
 
-			fetch(cfg.restUrl, {
+			fetch(targetUrl, {
 				method: 'POST',
 				headers: headers,
 				body: JSON.stringify(payload),
@@ -162,6 +187,11 @@
 					if (!result.ok || !result.data || !result.data.booking) {
 						var msg = (result.data && result.data.message) ? String(result.data.message) : (i18n.bookingError || 'Booking failed.');
 						setFeedback(feedback, true, '', msg);
+						return;
+					}
+
+					if (isWooMode && result.data.checkout_url) {
+						window.location.href = String(result.data.checkout_url);
 						return;
 					}
 
@@ -182,12 +212,42 @@
 					setFeedback(feedback, true, '', i18n.bookingError || 'Network error while booking.');
 				})
 				.finally(function () {
+					activeMode = 'direct';
 					if (submitBtn) {
 						submitBtn.disabled = false;
 						submitBtn.textContent = i18n.submitLabel || 'Complete Booking';
 					}
+					if (wooBtn) {
+						wooBtn.disabled = false;
+						wooBtn.textContent = i18n.wooSubmitLabel || 'Reserve & Pay via WooCommerce';
+					}
 				});
 		});
+	}
+
+	function initHoldCountdowns() {
+		var nodes = document.querySelectorAll('.tb-hold-countdown[data-hold-expires-at]');
+		if (!nodes.length) return;
+
+		function tick() {
+			var nowMs = Date.now();
+			for (var i = 0; i < nodes.length; i++) {
+				var raw = nodes[i].getAttribute('data-hold-expires-at');
+				if (!raw) continue;
+				var expMs = Date.parse(raw.replace(' ', 'T') + 'Z');
+				if (isNaN(expMs)) continue;
+				var diffSec = Math.max(0, Math.floor((expMs - nowMs) / 1000));
+				if (diffSec <= 0) {
+					nodes[i].textContent = 'Hold expired';
+				} else {
+					var m = Math.floor(diffSec / 60);
+					var s = diffSec % 60;
+					nodes[i].textContent = 'Hold: ' + m + 'm ' + (s < 10 ? '0' : '') + s + 's left';
+				}
+			}
+		}
+		tick();
+		window.setInterval(tick, 1000);
 	}
 
 	document.addEventListener('DOMContentLoaded', function () {
@@ -195,6 +255,7 @@
 		for (var i = 0; i < widgets.length; i++) {
 			initWidget(widgets[i]);
 		}
+		initHoldCountdowns();
 	});
 })();
 

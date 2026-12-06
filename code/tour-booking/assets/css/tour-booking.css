@@ -356,6 +356,10 @@
 
 .tb-form-actions {
 	margin-top: 1.25rem;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	align-items: center;
 }
 
 .tb-btn {
@@ -383,7 +387,32 @@
 	color: #ffffff;
 }
 
-.tb-btn-primary:disabled {
+.tb-btn-woo {
+	background: #7c3aed;
+	border-color: #7c3aed;
+	color: #ffffff;
+}
+
+.tb-btn-woo:hover {
+	background: #6d28d9;
+	border-color: #6d28d9;
+	color: #ffffff;
+}
+
+.tb-btn-danger {
+	background: #dc2626;
+	border-color: #dc2626;
+	color: #ffffff;
+}
+
+.tb-btn-danger:hover {
+	background: #b91c1c;
+	border-color: #b91c1c;
+	color: #ffffff;
+}
+
+.tb-btn-primary:disabled,
+.tb-btn-woo:disabled {
 	opacity: 0.65;
 	cursor: not-allowed;
 }
@@ -391,6 +420,50 @@
 .tb-btn-small {
 	padding: 0.3rem 0.7rem;
 	font-size: 0.82rem;
+}
+
+.tb-my-bookings {
+	margin: 1rem 0 2rem;
+}
+
+.tb-booking-status {
+	display: inline-block;
+	padding: 0.18rem 0.55rem;
+	border-radius: 999px;
+	font-size: 0.78rem;
+	font-weight: 700;
+	text-transform: uppercase;
+	background: #f1f5f9;
+	color: #334155;
+}
+
+.tb-booking-status.tb-status-confirmed {
+	background: #ecfdf5;
+	color: #047857;
+}
+
+.tb-booking-status.tb-status-pending_payment {
+	background: #fffbeb;
+	color: #b45309;
+}
+
+.tb-booking-status.tb-status-cancelled,
+.tb-booking-status.tb-status-expired,
+.tb-booking-status.tb-status-refunded {
+	background: #fef2f2;
+	color: #b91c1c;
+}
+
+.tb-hold-countdown {
+	margin-top: 0.25rem;
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: #b45309;
+}
+
+.tb-muted {
+	color: #64748b;
+	font-size: 0.85rem;
 }
 
 .tb-alert,

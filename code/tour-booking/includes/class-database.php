@@ -14,7 +14,7 @@ class TB_Database {
 	/**
 	 * Current schema version.
 	 */
-	const DB_VERSION = '1.0.0';
+	const DB_VERSION = '1.1.0';
 
 	/**
 	 * Option name storing installed schema version.
@@ -159,6 +159,7 @@ class TB_Database {
 			total_cents bigint(20) unsigned NOT NULL,
 			status varchar(32) NOT NULL DEFAULT 'confirmed',
 			notes text NULL,
+			wc_order_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			hold_expires_at datetime DEFAULT NULL,
 			created_at datetime NOT NULL,
 			updated_at datetime NOT NULL,
@@ -166,6 +167,7 @@ class TB_Database {
 			UNIQUE KEY booking_ref (booking_ref),
 			KEY departure_id (departure_id),
 			KEY user_id (user_id),
+			KEY wc_order_id (wc_order_id),
 			KEY status_expires (status, hold_expires_at)
 		) {$charset_collate};";
 

@@ -124,7 +124,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 				</div>
 
 				<div class="tb-form-actions">
-					<button type="submit" class="tb-btn tb-btn-primary tb-submit-btn"><?php esc_html_e( 'Complete Booking', 'tour-booking' ); ?></button>
+					<button type="submit" name="tb_checkout_mode" value="direct" class="tb-btn tb-btn-primary tb-submit-btn"><?php esc_html_e( 'Complete Booking', 'tour-booking' ); ?></button>
+					<?php if ( ! empty( $woo_enabled ) ) : ?>
+						<button type="submit" name="tb_checkout_mode" value="woocommerce" class="tb-btn tb-btn-woo tb-wc-checkout-btn"><?php esc_html_e( 'Reserve & Pay via WooCommerce', 'tour-booking' ); ?></button>
+					<?php endif; ?>
 				</div>
 
 				<div class="tb-form-feedback" aria-live="polite"></div>

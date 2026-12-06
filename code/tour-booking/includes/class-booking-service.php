@@ -11,13 +11,24 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class TB_Booking_Service {
 
-	const MIN_SEATS = 1;
-	const MAX_SEATS = 50;
+	const MIN_SEATS                 = 1;
+	const MAX_SEATS                 = 50;
+	const CANCELLATION_WINDOW_HOURS = 24;
+	const HOLD_TTL_SECONDS          = 900;
 
 	const HOLDING_STATUSES         = array( 'confirmed', 'pending_payment' );
 	const RELEASED_STATUSES        = array( 'cancelled', 'refunded', 'expired' );
 	const ALLOWED_BOOKING_STATUSES = array( 'confirmed', 'pending_payment', 'cancelled', 'refunded', 'expired' );
 	const ALLOWED_DEP_STATUSES     = array( 'active', 'inactive', 'cancelled' );
+
+	/**
+	 * Get customer cancellation window in hours before departure.
+	 */
+	public static function get_cancellation_window_hours(): int {
+		return defined( 'TB_CANCELLATION_WINDOW_HOURS' )
+			? max( 0, (int) TB_CANCELLATION_WINDOW_HOURS )
+			: self::CANCELLATION_WINDOW_HOURS;
+	}
 
 	/**
 	 * Sanitize single-line plain text while preserving printable characters for proper output escaping.
@@ -151,6 +162,7 @@ class TB_Booking_Service {
 		}
 
 		$user_id         = isset( $options['user_id'] ) ? absint( $options['user_id'] ) : get_current_user_id();
+		$wc_order_id     = isset( $options['wc_order_id'] ) ? absint( $options['wc_order_id'] ) : 0;
 		$hold_expires_at = null;
 		if ( ! empty( $options['hold_expires_at'] ) ) {
 			$hold_expires_at = self::normalize_datetime_utc( (string) $options['hold_expires_at'] );
@@ -261,10 +273,11 @@ class TB_Booking_Service {
 				'total_cents'      => $total_cents,
 				'status'           => $initial_status,
 				'notes'            => $notes,
+				'wc_order_id'      => $wc_order_id,
 				'created_at'       => $now,
 				'updated_at'       => $now,
 			);
-			$formats     = array( '%s', '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%s', '%s' );
+			$formats     = array( '%s', '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%s', '%s' );
 
 			if ( null !== $hold_expires_at ) {
 				$insert_data['hold_expires_at'] = $hold_expires_at;
@@ -310,6 +323,95 @@ class TB_Booking_Service {
 	}
 
 	/**
+	 * Release seats atomically inside an open transaction.
+	 *
+	 * @return true|WP_Error
+	 */
+	private static function release_seats_in_tx( int $departure_id, int $seats, string $now ) {
+		global $wpdb;
+
+		$departures_table = TB_Database::departures_table();
+		// ANSI SQL seat release compatible with both MySQL 8.0 and SQLite.
+		$released = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$departures_table}
+				 SET booked_seats = CASE WHEN booked_seats >= %d THEN booked_seats - %d ELSE 0 END,
+				     version = version + 1,
+				     updated_at = %s
+				 WHERE id = %d",
+				$seats,
+				$seats,
+				$now,
+				$departure_id
+			)
+		);
+		if ( false === $released ) {
+			return new WP_Error(
+				'seat_release_failed',
+				__( 'Failed to release departure seats.', 'tour-booking' ),
+				array( 'status' => 500 )
+			);
+		}
+		return true;
+	}
+
+	/**
+	 * Reserve seats atomically for an active future departure inside an open transaction.
+	 *
+	 * @return true|WP_Error
+	 */
+	private static function reserve_seats_in_tx( int $departure_id, int $seats, string $now ) {
+		global $wpdb;
+
+		$departures_table = TB_Database::departures_table();
+		$lock_clause      = TB_Database::is_sqlite() ? '' : ' FOR UPDATE';
+		$departure        = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$departures_table} WHERE id = %d{$lock_clause}",
+				$departure_id
+			)
+		);
+		if ( ! $departure || 'active' !== $departure->status ) {
+			return new WP_Error(
+				'departure_inactive',
+				__( 'Cannot confirm booking for an inactive departure.', 'tour-booking' ),
+				array( 'status' => 409 )
+			);
+		}
+		$departure_ts = strtotime( $departure->departure_date . ' UTC' );
+		if ( false === $departure_ts || $departure_ts <= time() ) {
+			return new WP_Error(
+				'departure_in_past',
+				__( 'Cannot confirm booking for a past departure.', 'tour-booking' ),
+				array( 'status' => 400 )
+			);
+		}
+		$reserved = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$departures_table}
+				 SET booked_seats = booked_seats + %d,
+				     version = version + 1,
+				     updated_at = %s
+				 WHERE id = %d
+				   AND status = 'active'
+				   AND capacity >= (booked_seats + %d)",
+				$seats,
+				$now,
+				$departure_id,
+				$seats
+			)
+		);
+		if ( 1 !== (int) $reserved ) {
+			return new WP_Error(
+				'insufficient_seats',
+				__( 'Insufficient remaining seats to confirm booking.', 'tour-booking' ),
+				array( 'status' => 409 )
+			);
+		}
+		return true;
+	}
+
+	/**
 	 * Transition booking status safely inside a transaction.
 	 *
 	 * @param int    $booking_id Booking row ID.
@@ -338,8 +440,7 @@ class TB_Booking_Service {
 			);
 		}
 
-		$departures_table = TB_Database::departures_table();
-		$bookings_table   = TB_Database::bookings_table();
+		$bookings_table = TB_Database::bookings_table();
 
 		if ( ! TB_Database::begin_transaction() ) {
 			return new WP_Error(
@@ -377,74 +478,16 @@ class TB_Booking_Service {
 		$now         = gmdate( 'Y-m-d H:i:s' );
 
 		if ( $was_holding && ! $will_hold ) {
-			// ANSI SQL seat release compatible with both MySQL 8.0 and SQLite.
-			$released = $wpdb->query(
-				$wpdb->prepare(
-					"UPDATE {$departures_table}
-					 SET booked_seats = CASE WHEN booked_seats >= %d THEN booked_seats - %d ELSE 0 END,
-					     version = version + 1,
-					     updated_at = %s
-					 WHERE id = %d",
-					(int) $booking->seats,
-					(int) $booking->seats,
-					$now,
-					(int) $booking->departure_id
-				)
-			);
-			if ( false === $released ) {
+			$released = self::release_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+			if ( is_wp_error( $released ) ) {
 				TB_Database::rollback();
-				return new WP_Error(
-					'seat_release_failed',
-					__( 'Failed to release departure seats.', 'tour-booking' ),
-					array( 'status' => 500 )
-				);
+				return $released;
 			}
 		} elseif ( ! $was_holding && $will_hold ) {
-			$departure = $wpdb->get_row(
-				$wpdb->prepare(
-					"SELECT * FROM {$departures_table} WHERE id = %d{$lock_clause}",
-					(int) $booking->departure_id
-				)
-			);
-			if ( ! $departure || 'active' !== $departure->status ) {
+			$reserved = self::reserve_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+			if ( is_wp_error( $reserved ) ) {
 				TB_Database::rollback();
-				return new WP_Error(
-					'departure_inactive',
-					__( 'Cannot re-confirm booking for an inactive departure.', 'tour-booking' ),
-					array( 'status' => 409 )
-				);
-			}
-			$departure_ts = strtotime( $departure->departure_date . ' UTC' );
-			if ( false === $departure_ts || $departure_ts <= time() ) {
-				TB_Database::rollback();
-				return new WP_Error(
-					'departure_in_past',
-					__( 'Cannot re-confirm booking for a past departure.', 'tour-booking' ),
-					array( 'status' => 400 )
-				);
-			}
-			$reserved = $wpdb->query(
-				$wpdb->prepare(
-					"UPDATE {$departures_table}
-					 SET booked_seats = booked_seats + %d,
-					     version = version + 1,
-					     updated_at = %s
-					 WHERE id = %d
-					   AND status = 'active'
-					   AND capacity >= (booked_seats + %d)",
-					(int) $booking->seats,
-					$now,
-					(int) $booking->departure_id,
-					(int) $booking->seats
-				)
-			);
-			if ( 1 !== (int) $reserved ) {
-				TB_Database::rollback();
-				return new WP_Error(
-					'insufficient_seats',
-					__( 'Insufficient remaining seats to re-confirm booking.', 'tour-booking' ),
-					array( 'status' => 409 )
-				);
+				return $reserved;
 			}
 		}
 
@@ -478,6 +521,373 @@ class TB_Booking_Service {
 		}
 
 		return self::get_booking( $booking_id );
+	}
+
+	/**
+	 * Expire a single stale `pending_payment` booking atomically and release its held seats.
+	 */
+	public static function expire_hold_by_id( int $booking_id ): bool {
+		global $wpdb;
+
+		$booking_id = absint( $booking_id );
+		if ( $booking_id <= 0 ) {
+			return false;
+		}
+
+		$bookings_table = TB_Database::bookings_table();
+		if ( ! TB_Database::begin_transaction() ) {
+			return false;
+		}
+
+		$lock_clause = TB_Database::is_sqlite() ? '' : ' FOR UPDATE';
+		$booking     = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$bookings_table} WHERE id = %d{$lock_clause}",
+				$booking_id
+			)
+		);
+
+		$now = gmdate( 'Y-m-d H:i:s' );
+		if (
+			! $booking
+			|| 'pending_payment' !== $booking->status
+			|| empty( $booking->hold_expires_at )
+			|| $booking->hold_expires_at > $now
+		) {
+			TB_Database::commit();
+			return false;
+		}
+
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$bookings_table}
+				 SET status = 'expired', updated_at = %s
+				 WHERE id = %d AND status = 'pending_payment'",
+				$now,
+				$booking_id
+			)
+		);
+		if ( 1 !== (int) $updated ) {
+			TB_Database::rollback();
+			return false;
+		}
+
+		$released = self::release_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+		if ( is_wp_error( $released ) ) {
+			TB_Database::rollback();
+			return false;
+		}
+
+		if ( ! TB_Database::commit() ) {
+			TB_Database::rollback();
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Atomically expire all stale `pending_payment` holds whose `hold_expires_at <= UTC_NOW`
+	 * and release their held seats back to `tb_departures`. Idempotent and concurrency-safe.
+	 *
+	 * @param int $limit Maximum holds to process per run.
+	 * @return array{expired_count: int, expired_ids: int[]}
+	 */
+	public static function expire_stale_holds( int $limit = 200 ): array {
+		global $wpdb;
+
+		$bookings_table = TB_Database::bookings_table();
+		$now            = gmdate( 'Y-m-d H:i:s' );
+		$limit          = max( 1, min( 500, $limit ) );
+
+		$candidate_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT id
+				 FROM {$bookings_table}
+				 WHERE status = 'pending_payment'
+				   AND hold_expires_at IS NOT NULL
+				   AND hold_expires_at <= %s
+				 ORDER BY id ASC
+				 LIMIT %d",
+				$now,
+				$limit
+			)
+		);
+
+		$expired_ids = array();
+		if ( is_array( $candidate_ids ) ) {
+			foreach ( $candidate_ids as $bid ) {
+				$bid = (int) $bid;
+				if ( $bid > 0 && self::expire_hold_by_id( $bid ) ) {
+					$expired_ids[] = $bid;
+				}
+			}
+		}
+
+		return array(
+			'expired_count' => count( $expired_ids ),
+			'expired_ids'   => $expired_ids,
+		);
+	}
+
+	/**
+	 * Update `hold_expires_at` (UTC) for an active `pending_payment` hold (admin/test helper).
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function set_hold_expiry( int $booking_id, int $offset_seconds ) {
+		global $wpdb;
+
+		$booking_id = absint( $booking_id );
+		$booking    = self::get_booking( $booking_id );
+		if ( ! $booking ) {
+			return new WP_Error( 'booking_not_found', __( 'Booking not found.', 'tour-booking' ), array( 'status' => 404 ) );
+		}
+		if ( 'pending_payment' !== $booking['status'] ) {
+			return new WP_Error( 'invalid_status', __( 'Only pending_payment bookings have a hold expiration.', 'tour-booking' ), array( 'status' => 400 ) );
+		}
+
+		$offset_seconds  = max( -86400, min( 86400, $offset_seconds ) );
+		$hold_expires_at = gmdate( 'Y-m-d H:i:s', time() + $offset_seconds );
+		$bookings_table  = TB_Database::bookings_table();
+
+		$updated = $wpdb->update(
+			$bookings_table,
+			array(
+				'hold_expires_at' => $hold_expires_at,
+				'updated_at'      => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array( 'id' => $booking_id ),
+			array( '%s', '%s' ),
+			array( '%d' )
+		);
+
+		if ( false === $updated ) {
+			return new WP_Error( 'booking_update_failed', __( 'Could not update hold expiry.', 'tour-booking' ), array( 'status' => 500 ) );
+		}
+
+		return self::get_booking( $booking_id );
+	}
+
+	/**
+	 * Attach a WooCommerce order ID to an existing booking record.
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function attach_wc_order( int $booking_id, int $order_id ) {
+		global $wpdb;
+
+		$booking_id = absint( $booking_id );
+		$order_id   = absint( $order_id );
+		if ( $booking_id <= 0 || $order_id <= 0 ) {
+			return new WP_Error( 'invalid_args', __( 'Valid booking ID and order ID are required.', 'tour-booking' ), array( 'status' => 400 ) );
+		}
+
+		$bookings_table = TB_Database::bookings_table();
+		$existing       = self::get_booking( $booking_id );
+		if ( ! $existing ) {
+			return new WP_Error( 'booking_not_found', __( 'Booking not found.', 'tour-booking' ), array( 'status' => 404 ) );
+		}
+
+		$updated = $wpdb->update(
+			$bookings_table,
+			array(
+				'wc_order_id' => $order_id,
+				'updated_at'  => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array( 'id' => $booking_id ),
+			array( '%d', '%s' ),
+			array( '%d' )
+		);
+
+		if ( false === $updated ) {
+			return new WP_Error( 'booking_update_failed', __( 'Failed to link WooCommerce order.', 'tour-booking' ), array( 'status' => 500 ) );
+		}
+
+		return self::get_booking( $booking_id );
+	}
+
+	/**
+	 * Idempotently confirm a booking upon WooCommerce payment/order completion.
+	 * Handles active holds without double-counting seats and attempts atomic re-hold
+	 * if the hold had already expired.
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function confirm_booking_from_wc_order( int $booking_id, int $order_id ) {
+		global $wpdb;
+
+		$booking_id = absint( $booking_id );
+		$order_id   = absint( $order_id );
+		if ( $booking_id <= 0 || $order_id <= 0 ) {
+			return new WP_Error( 'invalid_args', __( 'Valid booking ID and order ID are required.', 'tour-booking' ), array( 'status' => 400 ) );
+		}
+
+		// If the hold clock already elapsed while pending_payment, expire it cleanly first so seats re-enter pool before re-hold.
+		self::expire_hold_by_id( $booking_id );
+
+		$bookings_table = TB_Database::bookings_table();
+		if ( ! TB_Database::begin_transaction() ) {
+			return new WP_Error( 'transaction_failed', __( 'Could not start database transaction.', 'tour-booking' ), array( 'status' => 500 ) );
+		}
+
+		$lock_clause = TB_Database::is_sqlite() ? '' : ' FOR UPDATE';
+		$booking     = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$bookings_table} WHERE id = %d{$lock_clause}",
+				$booking_id
+			)
+		);
+
+		if ( ! $booking ) {
+			TB_Database::rollback();
+			return new WP_Error( 'booking_not_found', __( 'Booking not found.', 'tour-booking' ), array( 'status' => 404 ) );
+		}
+
+		$now = gmdate( 'Y-m-d H:i:s' );
+
+		if ( 'confirmed' === $booking->status ) {
+			if ( (int) $booking->wc_order_id > 0 && (int) $booking->wc_order_id !== $order_id ) {
+				TB_Database::rollback();
+				return new WP_Error(
+					'booking_order_conflict',
+					__( 'Booking is already confirmed under a different WooCommerce order.', 'tour-booking' ),
+					array( 'status' => 409 )
+				);
+			}
+			if ( 0 === (int) $booking->wc_order_id ) {
+				$wpdb->update(
+					$bookings_table,
+					array(
+						'wc_order_id' => $order_id,
+						'updated_at'  => $now,
+					),
+					array( 'id' => $booking_id ),
+					array( '%d', '%s' ),
+					array( '%d' )
+				);
+			}
+			TB_Database::commit();
+			return self::get_booking( $booking_id );
+		}
+
+		if ( in_array( $booking->status, array( 'cancelled', 'refunded' ), true ) ) {
+			TB_Database::rollback();
+			return new WP_Error(
+				'booking_already_cancelled',
+				__( 'Cancelled or refunded bookings cannot be confirmed.', 'tour-booking' ),
+				array( 'status' => 409 )
+			);
+		}
+
+		if ( 'expired' === $booking->status ) {
+			$reheld = self::reserve_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+			if ( is_wp_error( $reheld ) ) {
+				TB_Database::rollback();
+				return new WP_Error(
+					'hold_expired_no_seats',
+					__( 'Reservation hold expired and seats are no longer available.', 'tour-booking' ),
+					array( 'status' => 409 )
+				);
+			}
+		}
+
+		// Pending payment (still active) or successfully re-held expired booking: transition to confirmed.
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$bookings_table}
+				 SET status = 'confirmed',
+				     wc_order_id = %d,
+				     hold_expires_at = NULL,
+				     updated_at = %s
+				 WHERE id = %d",
+				$order_id,
+				$now,
+				$booking_id
+			)
+		);
+
+		if ( false === $updated ) {
+			TB_Database::rollback();
+			return new WP_Error( 'booking_update_failed', __( 'Failed to confirm booking.', 'tour-booking' ), array( 'status' => 500 ) );
+		}
+
+		if ( ! TB_Database::commit() ) {
+			TB_Database::rollback();
+			return new WP_Error( 'transaction_commit_failed', __( 'Failed to commit confirmation.', 'tour-booking' ), array( 'status' => 500 ) );
+		}
+
+		return self::get_booking( $booking_id );
+	}
+
+	/**
+	 * Verify whether a booking satisfies the customer self-cancellation policy window.
+	 *
+	 * @return true|WP_Error
+	 */
+	public static function can_customer_cancel( array $booking ) {
+		if ( ! in_array( (string) ( $booking['status'] ?? '' ), self::HOLDING_STATUSES, true ) ) {
+			return new WP_Error(
+				'cannot_cancel_status',
+				__( 'Only active or pending bookings can be cancelled.', 'tour-booking' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$dep_raw = (string) ( $booking['departure_date'] ?? '' );
+		$dep_ts  = '' !== $dep_raw ? strtotime( $dep_raw . ' UTC' ) : false;
+		if ( false === $dep_ts || $dep_ts <= time() ) {
+			return new WP_Error(
+				'cancellation_window_passed',
+				__( 'Past departures cannot be cancelled.', 'tour-booking' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$window_seconds = self::get_cancellation_window_hours() * HOUR_IN_SECONDS;
+		if ( $dep_ts <= ( time() + $window_seconds ) ) {
+			return new WP_Error(
+				'cancellation_window_passed',
+				sprintf(
+					/* translators: %d: cancellation window in hours */
+					__( 'Bookings can only be cancelled at least %d hours before departure.', 'tour-booking' ),
+					self::get_cancellation_window_hours()
+				),
+				array( 'status' => 400 )
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Enforce strict ownership and cancellation window before cancelling a booking for a customer.
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function customer_cancel_booking( int $booking_id, int $user_id ) {
+		$booking_id = absint( $booking_id );
+		$user_id    = absint( $user_id );
+
+		if ( $user_id <= 0 ) {
+			return new WP_Error( 'rest_not_logged_in', __( 'Authentication required.', 'tour-booking' ), array( 'status' => 401 ) );
+		}
+
+		$booking = self::get_booking( $booking_id );
+		if ( ! $booking ) {
+			return new WP_Error( 'booking_not_found', __( 'Booking not found.', 'tour-booking' ), array( 'status' => 404 ) );
+		}
+
+		if ( (int) $booking['user_id'] !== $user_id ) {
+			return new WP_Error( 'rest_forbidden', __( 'You are not authorized to cancel this booking.', 'tour-booking' ), array( 'status' => 403 ) );
+		}
+
+		$eligible = self::can_customer_cancel( $booking );
+		if ( is_wp_error( $eligible ) ) {
+			return $eligible;
+		}
+
+		return self::cancel_booking( $booking_id );
 	}
 
 	/**
@@ -530,6 +940,7 @@ class TB_Booking_Service {
 			'total_formatted'  => self::format_price_cents( (int) $row->total_cents ),
 			'status'           => $row->status,
 			'notes'            => (string) ( $row->notes ?? '' ),
+			'wc_order_id'      => isset( $row->wc_order_id ) ? (int) $row->wc_order_id : 0,
 			'hold_expires_at'  => $row->hold_expires_at,
 			'created_at'       => $row->created_at,
 			'updated_at'       => $row->updated_at,
@@ -852,6 +1263,56 @@ class TB_Booking_Service {
 		);
 
 		return $row ? self::format_booking( $row ) : null;
+	}
+
+	/**
+	 * Fetch bookings filtered by an integer column using joined tour and departure data.
+	 */
+	private static function query_bookings_by_column( string $column, int $value, string $order_by ): array {
+		global $wpdb;
+
+		$value = absint( $value );
+		if ( $value <= 0 || ! in_array( $column, array( 'user_id', 'wc_order_id' ), true ) ) {
+			return array();
+		}
+
+		$bookings_table   = TB_Database::bookings_table();
+		$departures_table = TB_Database::departures_table();
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.*, d.departure_date, p.post_title AS tour_title
+				 FROM {$bookings_table} b
+				 LEFT JOIN {$departures_table} d ON d.id = b.departure_id
+				 LEFT JOIN {$wpdb->posts} p ON p.ID = b.tour_id
+				 WHERE b.{$column} = %d
+				 ORDER BY {$order_by}",
+				$value
+			)
+		);
+
+		$items = array();
+		if ( is_array( $rows ) ) {
+			foreach ( $rows as $row ) {
+				$items[] = self::format_booking( $row );
+			}
+		}
+
+		return $items;
+	}
+
+	/**
+	 * Fetch all bookings belonging to a given WordPress user ID.
+	 */
+	public static function get_bookings_for_user( int $user_id ): array {
+		return self::query_bookings_by_column( 'user_id', $user_id, 'b.created_at DESC, b.id DESC' );
+	}
+
+	/**
+	 * Fetch all bookings linked to a WooCommerce order ID.
+	 */
+	public static function get_bookings_by_order( int $order_id ): array {
+		return self::query_bookings_by_column( 'wc_order_id', $order_id, 'b.id ASC' );
 	}
 
 	/**

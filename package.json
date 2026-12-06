@@ -9,6 +9,7 @@
     "stop": "docker compose down",
     "clean": "docker compose down -v",
     "test:task0": "node tests/task-0.test.mjs",
-    "test:task1": "node tests/task-1.test.mjs"
+    "test:task1": "node tests/task-1.test.mjs",
+    "test:task2": "node tests/task-2.test.mjs"
   }
 }

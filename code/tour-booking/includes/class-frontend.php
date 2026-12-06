@@ -63,11 +63,15 @@ class TB_Frontend {
 			'tb-booking-form',
 			'tbBookingConfig',
 			array(
-				'restUrl'   => esc_url_raw( rest_url( TB_REST_API::REST_NAMESPACE . '/bookings' ) ),
-				'restNonce' => is_user_logged_in() ? wp_create_nonce( 'wp_rest' ) : '',
-				'i18n'      => array(
+				'restUrl'         => esc_url_raw( rest_url( TB_REST_API::REST_NAMESPACE . '/bookings' ) ),
+				'checkoutHoldUrl' => esc_url_raw( rest_url( TB_REST_API::REST_NAMESPACE . '/checkout/hold' ) ),
+				'wooEnabled'      => class_exists( 'TB_WooCommerce' ) && TB_WooCommerce::is_woocommerce_active(),
+				'restNonce'       => is_user_logged_in() ? wp_create_nonce( 'wp_rest' ) : '',
+				'i18n'            => array(
 					'submitting'      => __( 'Submitting booking...', 'tour-booking' ),
+					'reservingHold'   => __( 'Creating checkout hold...', 'tour-booking' ),
 					'submitLabel'     => __( 'Complete Booking', 'tour-booking' ),
+					'wooSubmitLabel'  => __( 'Reserve & Pay via WooCommerce', 'tour-booking' ),
 					'bookingSuccess'  => __( 'Booking confirmed!', 'tour-booking' ),
 					'referenceLabel'  => __( 'Reference:', 'tour-booking' ),
 					'totalLabel'      => __( 'Total:', 'tour-booking' ),
@@ -257,6 +261,7 @@ class TB_Frontend {
 				'departures'      => $departures,
 				'available_deps'  => $available_deps,
 				'first_available' => $first_available,
+				'woo_enabled'     => class_exists( 'TB_WooCommerce' ) && TB_WooCommerce::is_woocommerce_active(),
 			),
 			true
 		);
@@ -498,6 +503,12 @@ class TB_Frontend {
 	public static function handle_public_booking_post(): void {
 		check_admin_referer( 'tb_public_booking', 'tb_booking_nonce' );
 
+		$checkout_mode = isset( $_POST['tb_checkout_mode'] ) ? sanitize_key( wp_unslash( $_POST['tb_checkout_mode'] ) ) : 'direct';
+		if ( 'woocommerce' === $checkout_mode && class_exists( 'TB_WooCommerce' ) ) {
+			TB_WooCommerce::handle_checkout_hold_post();
+			return;
+		}
+
 		$tour_id      = isset( $_POST['tour_id'] ) ? absint( wp_unslash( $_POST['tour_id'] ) ) : 0;
 		$departure_id = isset( $_POST['departure_id'] ) ? absint( wp_unslash( $_POST['departure_id'] ) ) : 0;
 		$seats        = isset( $_POST['seats'] ) ? wp_unslash( $_POST['seats'] ) : '';
@@ -519,33 +530,46 @@ class TB_Frontend {
 			)
 		);
 
+		if ( is_wp_error( $booking ) ) {
+			self::redirect_with_flash_error( $tour_id, $booking->get_error_message() );
+			return;
+		}
+
+		self::redirect_with_flash(
+			$tour_id,
+			array(
+				'type'            => 'success',
+				'booking_ref'     => $booking['booking_ref'],
+				'seats'           => $booking['seats'],
+				'total_formatted' => $booking['total_formatted'],
+			)
+		);
+	}
+
+	/**
+	 * Redirect back to a tour page with an error flash notice.
+	 */
+	public static function redirect_with_flash_error( int $tour_id, string $message ): void {
+		self::redirect_with_flash(
+			$tour_id,
+			array(
+				'type'    => 'error',
+				'message' => $message,
+			)
+		);
+	}
+
+	/**
+	 * Persist a one-time flash notice transient and redirect back to the tour page.
+	 */
+	private static function redirect_with_flash( int $tour_id, array $payload ): void {
 		try {
 			$token = bin2hex( random_bytes( 12 ) );
 		} catch ( Exception $e ) {
 			$token = substr( wp_hash( wp_rand() . microtime() ), 0, 24 );
 		}
 
-		if ( is_wp_error( $booking ) ) {
-			set_transient(
-				'tb_flash_' . $token,
-				array(
-					'type'    => 'error',
-					'message' => $booking->get_error_message(),
-				),
-				60
-			);
-		} else {
-			set_transient(
-				'tb_flash_' . $token,
-				array(
-					'type'            => 'success',
-					'booking_ref'     => $booking['booking_ref'],
-					'seats'           => $booking['seats'],
-					'total_formatted' => $booking['total_formatted'],
-				),
-				60
-			);
-		}
+		set_transient( 'tb_flash_' . $token, $payload, 60 );
 
 		$redirect = ( $tour_id > 0 && get_permalink( $tour_id ) ) ? get_permalink( $tour_id ) : wp_get_referer();
 		if ( ! $redirect ) {

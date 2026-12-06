@@ -86,6 +86,36 @@ class TB_REST_API {
 
 		register_rest_route(
 			self::REST_NAMESPACE,
+			'/checkout/hold',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'start_checkout_hold' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/my-bookings',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => array( __CLASS__, 'check_logged_in_permission' ),
+				'callback'            => array( __CLASS__, 'get_my_bookings' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/my-bookings/(?P<id>\d+)/cancel',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => array( __CLASS__, 'check_logged_in_permission' ),
+				'callback'            => array( __CLASS__, 'cancel_my_booking' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
 			'/admin/bookings',
 			array(
 				'methods'             => WP_REST_Server::READABLE,
@@ -111,6 +141,26 @@ class TB_REST_API {
 				'methods'             => WP_REST_Server::CREATABLE,
 				'permission_callback' => array( __CLASS__, 'check_admin_permission' ),
 				'callback'            => array( __CLASS__, 'admin_confirm_booking' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/admin/expire-holds',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => array( __CLASS__, 'check_admin_permission' ),
+				'callback'            => array( __CLASS__, 'admin_expire_holds' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/admin/bookings/(?P<id>\d+)/hold-expiry',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => array( __CLASS__, 'check_admin_permission' ),
+				'callback'            => array( __CLASS__, 'admin_set_hold_expiry' ),
 			)
 		);
 
@@ -154,16 +204,43 @@ class TB_REST_API {
 	}
 
 	/**
+	 * Permission callback for logged-in customer endpoints.
+	 */
+	public static function check_logged_in_permission() {
+		if ( ! is_user_logged_in() ) {
+			return new WP_Error(
+				'rest_not_logged_in',
+				__( 'Authentication required.', 'tour-booking' ),
+				array( 'status' => 401 )
+			);
+		}
+		return true;
+	}
+
+	/**
 	 * Permission callback for customer booking lookup by ref.
-	 * Requires either `manage_options` or matching `email` query parameter.
+	 * Requires either `manage_options`, matching `email` query parameter,
+	 * or logged-in ownership (`user_id === get_current_user_id()`) without a mismatched email.
 	 */
 	public static function check_booking_lookup_permission( WP_REST_Request $request ) {
 		if ( current_user_can( 'manage_options' ) ) {
 			return true;
 		}
 
-		$email = sanitize_email( (string) $request->get_param( 'email' ) );
-		if ( ! is_email( $email ) ) {
+		$ref     = (string) $request->get_param( 'ref' );
+		$booking = TB_Booking_Service::get_booking_by_ref( $ref );
+
+		$raw_email = $request->get_param( 'email' );
+		if ( null === $raw_email || '' === trim( (string) $raw_email ) ) {
+			if (
+				is_user_logged_in()
+				&& $booking
+				&& (int) $booking['user_id'] > 0
+				&& (int) $booking['user_id'] === get_current_user_id()
+			) {
+				return true;
+			}
+
 			return new WP_Error(
 				'rest_forbidden',
 				__( 'A matching customer email query parameter is required.', 'tour-booking' ),
@@ -171,10 +248,8 @@ class TB_REST_API {
 			);
 		}
 
-		$ref     = (string) $request->get_param( 'ref' );
-		$booking = TB_Booking_Service::get_booking_by_ref( $ref );
-
-		if ( ! $booking || 0 !== strcasecmp( $email, (string) $booking['customer_email'] ) ) {
+		$email = sanitize_email( (string) $raw_email );
+		if ( ! is_email( $email ) || ! $booking || 0 !== strcasecmp( $email, (string) $booking['customer_email'] ) ) {
 			return new WP_Error(
 				'rest_forbidden',
 				__( 'You are not authorized to view this booking.', 'tour-booking' ),
@@ -208,10 +283,30 @@ class TB_REST_API {
 			$departure_count  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$departures_table}" );
 		}
 
+		$hpos_enabled    = false;
+		$hpos_compatible = false;
+		if ( class_exists( '\Automattic\WooCommerce\Utilities\OrderUtil' ) ) {
+			$hpos_enabled = \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
+		}
+		if ( function_exists( 'wc_get_container' ) && class_exists( '\Automattic\WooCommerce\Internal\Features\FeaturesController' ) ) {
+			try {
+				$fc     = wc_get_container()->get( \Automattic\WooCommerce\Internal\Features\FeaturesController::class );
+				$compat = $fc->get_compatible_plugins_for_feature( 'custom_order_tables', true );
+				if ( is_array( $compat ) && isset( $compat['compatible'] ) && is_array( $compat['compatible'] ) ) {
+					$hpos_compatible = in_array( plugin_basename( TB_PLUGIN_FILE ), $compat['compatible'], true );
+				}
+			} catch ( \Throwable $e ) {
+				$hpos_compatible = false;
+			}
+		}
+
 		return rest_ensure_response(
 			array(
 				'ok'              => true,
 				'woocommerce'     => class_exists( 'WooCommerce' ),
+				'hpos_enabled'    => $hpos_enabled,
+				'hpos_compatible' => $hpos_compatible,
+				'db_version'      => (string) get_option( TB_Database::OPTION_DB_VERSION, '' ),
 				'seeded'          => (bool) get_option( 'tb_seeded_v1', false ),
 				'db_ready'        => $db_ready,
 				'tour_count'      => $tour_count,
@@ -382,6 +477,137 @@ class TB_REST_API {
 		}
 
 		return rest_ensure_response( array( 'booking' => $booking ) );
+	}
+
+	/**
+	 * POST /checkout/hold
+	 */
+	public static function start_checkout_hold( WP_REST_Request $request ) {
+		if ( ! class_exists( 'TB_WooCommerce' ) || ! TB_WooCommerce::is_woocommerce_active() ) {
+			return new WP_Error( 'woocommerce_inactive', __( 'WooCommerce is not active.', 'tour-booking' ), array( 'status' => 503 ) );
+		}
+
+		$departure_id = $request->get_param( 'departure_id' );
+		$seats        = $request->get_param( 'seats' );
+
+		// Price/total/status fields supplied by client are strictly ignored; server calculates pricing.
+		$customer_data = array(
+			'customer_name'  => $request->get_param( 'customer_name' ),
+			'customer_email' => $request->get_param( 'customer_email' ),
+			'customer_phone' => $request->get_param( 'customer_phone' ),
+			'notes'          => $request->get_param( 'notes' ),
+		);
+
+		// Only site administrators may customize hold duration; public callers are clamped to 900s (15 min).
+		$hold_seconds = TB_Booking_Service::HOLD_TTL_SECONDS;
+		$req_hold_sec = $request->get_param( 'hold_seconds' );
+		if ( null !== $req_hold_sec && current_user_can( 'manage_options' ) ) {
+			$hold_seconds = max( 1, min( 86400, absint( $req_hold_sec ) ) );
+		}
+
+		$result = TB_WooCommerce::start_checkout_hold(
+			$departure_id,
+			$seats,
+			$customer_data,
+			get_current_user_id(),
+			$hold_seconds
+		);
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return new WP_REST_Response( $result, 201 );
+	}
+
+	/**
+	 * GET /my-bookings
+	 */
+	public static function get_my_bookings(): WP_REST_Response {
+		$user_id  = get_current_user_id();
+		$bookings = TB_Booking_Service::get_bookings_for_user( $user_id );
+		$now_utc  = gmdate( 'Y-m-d H:i:s' );
+
+		$enriched = array();
+		$upcoming = array();
+		$past     = array();
+
+		foreach ( $bookings as $booking ) {
+			$order_id   = (int) ( $booking['wc_order_id'] ?? 0 );
+			$wc_order   = ( $order_id > 0 && class_exists( 'TB_WooCommerce' ) && TB_WooCommerce::is_woocommerce_active() )
+				? wc_get_order( $order_id )
+				: false;
+			$can_cancel = ( true === TB_Booking_Service::can_customer_cancel( $booking ) );
+
+			$item                 = $booking;
+			$item['can_cancel']   = $can_cancel;
+			$item['tour_url']     = (string) get_permalink( (int) $booking['tour_id'] );
+			$item['order_status'] = $wc_order instanceof WC_Order ? $wc_order->get_status() : '';
+			$item['order_url']    = $wc_order instanceof WC_Order ? $wc_order->get_view_order_url() : '';
+
+			$enriched[] = $item;
+			$dep_date   = (string) ( $booking['departure_date'] ?? '' );
+			if ( '' !== $dep_date && $dep_date > $now_utc ) {
+				$upcoming[] = $item;
+			} else {
+				$past[] = $item;
+			}
+		}
+
+		return rest_ensure_response(
+			array(
+				'bookings' => $enriched,
+				'upcoming' => $upcoming,
+				'past'     => $past,
+			)
+		);
+	}
+
+	/**
+	 * POST /my-bookings/(?P<id>\d+)/cancel
+	 */
+	public static function cancel_my_booking( WP_REST_Request $request ) {
+		$booking_id = absint( $request->get_param( 'id' ) );
+		$user_id    = get_current_user_id();
+
+		$result = TB_Booking_Service::customer_cancel_booking( $booking_id, $user_id );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$wc_order_info = null;
+		if ( class_exists( 'TB_WooCommerce' ) && TB_WooCommerce::is_woocommerce_active() ) {
+			$wc_order_info = TB_WooCommerce::process_customer_cancellation_order( $result );
+		}
+
+		return rest_ensure_response(
+			array(
+				'booking'   => $result,
+				'departure' => TB_Booking_Service::get_departure( (int) $result['departure_id'] ),
+				'wc_order'  => $wc_order_info,
+			)
+		);
+	}
+
+	/**
+	 * POST /admin/expire-holds
+	 */
+	public static function admin_expire_holds(): WP_REST_Response {
+		$res = TB_Booking_Service::expire_stale_holds();
+		return rest_ensure_response( $res );
+	}
+
+	/**
+	 * POST /admin/bookings/(?P<id>\d+)/hold-expiry
+	 */
+	public static function admin_set_hold_expiry( WP_REST_Request $request ) {
+		$booking_id     = absint( $request->get_param( 'id' ) );
+		$offset_seconds = (int) ( $request->get_param( 'offset_seconds' ) ?? -5 );
+		$res            = TB_Booking_Service::set_hold_expiry( $booking_id, $offset_seconds );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		return rest_ensure_response( array( 'booking' => $res ) );
 	}
 
 	/**

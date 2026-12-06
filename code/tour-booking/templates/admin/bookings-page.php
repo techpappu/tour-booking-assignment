@@ -35,6 +35,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<option value="confirmed" <?php selected( $status_filter, 'confirmed' ); ?>><?php esc_html_e( 'Confirmed', 'tour-booking' ); ?></option>
 			<option value="pending_payment" <?php selected( $status_filter, 'pending_payment' ); ?>><?php esc_html_e( 'Pending Payment', 'tour-booking' ); ?></option>
 			<option value="cancelled" <?php selected( $status_filter, 'cancelled' ); ?>><?php esc_html_e( 'Cancelled', 'tour-booking' ); ?></option>
+			<option value="refunded" <?php selected( $status_filter, 'refunded' ); ?>><?php esc_html_e( 'Refunded', 'tour-booking' ); ?></option>
+			<option value="expired" <?php selected( $status_filter, 'expired' ); ?>><?php esc_html_e( 'Expired', 'tour-booking' ); ?></option>
 		</select>
 		<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php esc_attr_e( 'Ref, name, or email...', 'tour-booking' ); ?>" />
 		<button type="submit" class="button"><?php esc_html_e( 'Filter', 'tour-booking' ); ?></button>
@@ -53,17 +55,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<th><?php esc_html_e( 'Seats', 'tour-booking' ); ?></th>
 				<th><?php esc_html_e( 'Total', 'tour-booking' ); ?></th>
 				<th><?php esc_html_e( 'Status', 'tour-booking' ); ?></th>
+				<th><?php esc_html_e( 'WC Order', 'tour-booking' ); ?></th>
 				<th><?php esc_html_e( 'Actions', 'tour-booking' ); ?></th>
 			</tr>
 		</thead>
 		<tbody>
 			<?php if ( empty( $bookings ) ) : ?>
 				<tr>
-					<td colspan="9"><?php esc_html_e( 'No bookings found.', 'tour-booking' ); ?></td>
+					<td colspan="10"><?php esc_html_e( 'No bookings found.', 'tour-booking' ); ?></td>
 				</tr>
 			<?php else : ?>
 				<?php foreach ( $bookings as $booking ) : ?>
-					<?php $bid = (int) $booking['id']; ?>
+					<?php
+					$bid         = (int) $booking['id'];
+					$wc_order_id = (int) ( $booking['wc_order_id'] ?? 0 );
+					$wc_order    = ( $wc_order_id > 0 && function_exists( 'wc_get_order' ) ) ? wc_get_order( $wc_order_id ) : false;
+					?>
 					<tr>
 						<td><strong><?php echo esc_html( $booking['booking_ref'] ); ?></strong></td>
 						<td><?php echo esc_html( $booking['tour_title'] ); ?></td>
@@ -73,6 +80,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 						<td><?php echo esc_html( (string) $booking['seats'] ); ?></td>
 						<td><?php echo esc_html( $booking['total_formatted'] ); ?></td>
 						<td><code><?php echo esc_html( $booking['status'] ); ?></code></td>
+						<td>
+							<?php if ( $wc_order instanceof WC_Order ) : ?>
+								<a href="<?php echo esc_url( $wc_order->get_edit_order_url() ); ?>">#<?php echo esc_html( $wc_order->get_order_number() ); ?></a>
+								(<?php echo esc_html( $wc_order->get_status() ); ?>)
+							<?php elseif ( $wc_order_id > 0 ) : ?>
+								#<?php echo esc_html( (string) $wc_order_id ); ?>
+							<?php else : ?>
+								—
+							<?php endif; ?>
+						</td>
 						<td>
 							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
 								<input type="hidden" name="action" value="tb_admin_booking_action" />
