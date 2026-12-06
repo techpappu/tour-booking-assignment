@@ -183,6 +183,31 @@ if ( ! function_exists( 'tb_run_fixture_seed' ) ) {
 			flush_rewrite_rules( false );
 			update_option( 'tb_seeded_v1', 1 );
 		}
+
+		// Idempotently ensure the Featured Sylhet Tours block page exists (Task 1).
+		if ( ! get_option( 'tb_seeded_block_v1' ) ) {
+			$featured_page = get_page_by_path( 'featured-sylhet-tours', OBJECT, 'page' );
+			if ( ! ( $featured_page instanceof WP_Post ) ) {
+				$had_kses = function_exists( 'kses_remove_filters' ) && has_filter( 'content_save_pre', 'wp_filter_post_kses' );
+				if ( $had_kses ) {
+					kses_remove_filters();
+				}
+				wp_insert_post(
+					array(
+						'post_type'    => 'page',
+						'post_status'  => 'publish',
+						'post_name'    => 'featured-sylhet-tours',
+						'post_title'   => 'Featured Sylhet Tours',
+						'post_content' => '<!-- wp:tour-booking/tours-grid {"destination":"sylhet","layout":"list","postsToShow":6} /-->',
+					)
+				);
+				if ( $had_kses && function_exists( 'kses_init_filters' ) ) {
+					kses_init_filters();
+				}
+			}
+			flush_rewrite_rules( false );
+			update_option( 'tb_seeded_block_v1', 1 );
+		}
 	}
 }
 

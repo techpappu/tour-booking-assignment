@@ -1,0 +1,61 @@
+.wp-block-tour-booking-tours-grid {
+	margin: 1.5rem 0;
+
+	.tb-tour-grid {
+		display: grid;
+		gap: 1.25rem;
+	}
+
+	.tb-tour-grid.tb-layout-grid.tb-cols-1 {
+		grid-template-columns: 1fr;
+	}
+
+	.tb-tour-grid.tb-layout-grid.tb-cols-2 {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.tb-tour-grid.tb-layout-grid.tb-cols-3 {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.tb-tour-grid.tb-layout-grid.tb-cols-4 {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+
+	.tb-tour-grid.tb-layout-list {
+		grid-template-columns: 1fr;
+	}
+
+	.tb-tour-card {
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		border: 1px solid #e2e8f0;
+		border-radius: 10px;
+		background: #ffffff;
+		padding: 1.25rem;
+		box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+	}
+
+	.tb-tour-grid.tb-layout-list .tb-tour-card {
+		flex-direction: row;
+		align-items: center;
+		gap: 1.5rem;
+	}
+
+	.tb-tour-grid.tb-layout-list .tb-card-body {
+		flex: 1 1 auto;
+	}
+
+	.tb-tour-grid.tb-layout-list .tb-card-footer {
+		flex: 0 0 auto;
+		border-top: none;
+		border-left: 1px solid #f1f5f9;
+		padding-top: 0;
+		padding-left: 1.25rem;
+		flex-direction: column;
+		align-items: flex-end;
+		text-align: right;
+		min-width: 190px;
+	}
+}

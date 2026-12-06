@@ -1,0 +1,68 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "tour-booking/tours-grid",
+  "version": "0.1.0",
+  "title": "Tour Booking Grid",
+  "category": "widgets",
+  "icon": "location-alt",
+  "description": "Display bookable tours filtered by destination, date range, and price in a grid or list.",
+  "keywords": [ "tours", "booking", "travel", "destinations" ],
+  "textdomain": "tour-booking",
+  "supports": {
+    "html": false,
+    "align": [ "wide", "full" ]
+  },
+  "attributes": {
+    "destination": {
+      "type": "string",
+      "default": ""
+    },
+    "dateFrom": {
+      "type": "string",
+      "default": ""
+    },
+    "dateTo": {
+      "type": "string",
+      "default": ""
+    },
+    "minPrice": {
+      "type": [ "string", "number" ],
+      "default": ""
+    },
+    "maxPrice": {
+      "type": [ "string", "number" ],
+      "default": ""
+    },
+    "postsToShow": {
+      "type": "integer",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 50
+    },
+    "layout": {
+      "type": "string",
+      "default": "grid",
+      "enum": [ "grid", "list" ]
+    },
+    "columns": {
+      "type": "integer",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 4
+    },
+    "sortBy": {
+      "type": "string",
+      "default": "date_asc",
+      "enum": [ "date_asc", "price_asc", "price_desc", "title_asc" ]
+    },
+    "showFilters": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "editorScript": "file:./index.js",
+  "editorStyle": "file:./index.css",
+  "style": "file:./style-index.css",
+  "render": "file:./render.php"
+}

@@ -19,6 +19,13 @@ class TB_Frontend {
 	private static $is_rendering_content = false;
 
 	/**
+	 * Counter for generating unique catalog element IDs.
+	 *
+	 * @var int
+	 */
+	private static $catalog_instance = 0;
+
+	/**
 	 * Initialize frontend hooks.
 	 */
 	public static function init(): void {
@@ -71,6 +78,41 @@ class TB_Frontend {
 			)
 		);
 
+		wp_register_script(
+			'tb-tour-search',
+			TB_PLUGIN_URL . 'assets/js/tour-search.js',
+			array(),
+			TB_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'tb-tour-search',
+			'tbSearchConfig',
+			array(
+				'searchUrl' => esc_url_raw( rest_url( TB_REST_API::REST_NAMESPACE . '/tours/search' ) ),
+				'i18n'      => array(
+					'loading'        => __( 'Searching tours...', 'tour-booking' ),
+					'noResults'      => __( 'No bookable tours match your filters.', 'tour-booking' ),
+					'fromPrice'      => __( 'From %s', 'tour-booking' ),
+					'bookTour'       => __( 'Book Tour', 'tour-booking' ),
+					'daySingular'    => __( '%d Day', 'tour-booking' ),
+					'dayPlural'      => __( '%d Days', 'tour-booking' ),
+					'openSingular'   => __( '%d open departure', 'tour-booking' ),
+					'openPlural'     => __( '%d open departures', 'tour-booking' ),
+					'nextDeparture'  => __( 'Next:', 'tour-booking' ),
+					'showingResults' => __( 'Showing %1$d of %2$d bookable tours', 'tour-booking' ),
+					'invalidDates'   => __( 'Start date cannot be after end date.', 'tour-booking' ),
+					'invalidPrices'  => __( 'Minimum price cannot exceed maximum price.', 'tour-booking' ),
+					'negativePrice'  => __( 'Prices cannot be negative.', 'tour-booking' ),
+					'searchError'    => __( 'Could not load tours. Please check your filter values.', 'tour-booking' ),
+					'previous'       => __( 'Previous', 'tour-booking' ),
+					'next'           => __( 'Next', 'tour-booking' ),
+					'pageOf'         => __( 'Page %1$d of %2$d', 'tour-booking' ),
+				),
+			)
+		);
+
 		$should_enqueue = is_singular( TB_Post_Types::POST_TYPE )
 			|| is_post_type_archive( TB_Post_Types::POST_TYPE )
 			|| is_tax( TB_Post_Types::TAXONOMY_DEST );
@@ -78,7 +120,11 @@ class TB_Frontend {
 		if ( ! $should_enqueue && is_singular() ) {
 			$post = get_post();
 			if ( $post instanceof WP_Post ) {
-				if ( has_shortcode( $post->post_content, 'tour_booking_list' ) || has_shortcode( $post->post_content, 'tour_booking_form' ) ) {
+				if (
+					has_shortcode( $post->post_content, 'tour_booking_list' )
+					|| has_shortcode( $post->post_content, 'tour_booking_form' )
+					|| ( function_exists( 'has_block' ) && has_block( 'tour-booking/tours-grid', $post ) )
+				) {
 					$should_enqueue = true;
 				}
 			}
@@ -87,18 +133,20 @@ class TB_Frontend {
 		if ( $should_enqueue ) {
 			wp_enqueue_style( 'tb-tour-booking' );
 			wp_enqueue_script( 'tb-booking-form' );
+			wp_enqueue_script( 'tb-tour-search' );
 		}
 	}
 
 	/**
-	 * Ensure assets are enqueued when invoked via shortcodes.
+	 * Ensure assets are enqueued when invoked via shortcodes or blocks.
 	 */
-	private static function ensure_assets_enqueued(): void {
-		if ( ! wp_style_is( 'tb-tour-booking', 'registered' ) || ! wp_script_is( 'tb-booking-form', 'registered' ) ) {
+	public static function ensure_assets_enqueued(): void {
+		if ( ! wp_style_is( 'tb-tour-booking', 'registered' ) || ! wp_script_is( 'tb-booking-form', 'registered' ) || ! wp_script_is( 'tb-tour-search', 'registered' ) ) {
 			self::register_and_enqueue_assets();
 		}
 		wp_enqueue_style( 'tb-tour-booking' );
 		wp_enqueue_script( 'tb-booking-form' );
+		wp_enqueue_script( 'tb-tour-search' );
 	}
 
 	/**
@@ -218,82 +266,203 @@ class TB_Frontend {
 	 * `[tour_booking_list]` shortcode: renders filterable tour catalog.
 	 */
 	public static function shortcode_tour_list( $atts = array() ): string {
-		self::ensure_assets_enqueued();
-
 		$atts = shortcode_atts(
 			array(
-				'destination' => '',
-				'per_page'    => 24,
+				'destination'  => '',
+				'date_from'    => '',
+				'date_to'      => '',
+				'min_price'    => '',
+				'max_price'    => '',
+				'search'       => '',
+				'sort'         => TB_Search_Service::DEFAULT_SORT,
+				'per_page'     => 24,
+				'layout'       => 'grid',
+				'columns'      => 3,
+				'show_filters' => 'true',
 			),
 			$atts,
 			'tour_booking_list'
 		);
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$selected_dest = isset( $_GET['tb_dest'] ) ? sanitize_title( wp_unslash( $_GET['tb_dest'] ) ) : sanitize_title( (string) $atts['destination'] );
-
-		$query_args = array(
-			'post_type'      => TB_Post_Types::POST_TYPE,
-			'post_status'    => 'publish',
-			'posts_per_page' => max( 1, min( 50, absint( $atts['per_page'] ) ) ),
-			'orderby'        => 'title',
-			'order'          => 'ASC',
+		return self::render_tour_catalog(
+			array(
+				'destination'      => (string) $atts['destination'],
+				'date_from'        => (string) $atts['date_from'],
+				'date_to'          => (string) $atts['date_to'],
+				'min_price'        => (string) $atts['min_price'],
+				'max_price'        => (string) $atts['max_price'],
+				'search'           => (string) $atts['search'],
+				'sort'             => (string) $atts['sort'],
+				'per_page'         => absint( $atts['per_page'] ),
+				'layout'           => (string) $atts['layout'],
+				'columns'          => absint( $atts['columns'] ),
+				'show_filters'     => filter_var( $atts['show_filters'], FILTER_VALIDATE_BOOLEAN ),
+				'use_query_params' => true,
+			)
 		);
+	}
 
-		if ( '' !== $selected_dest ) {
-			$query_args['tax_query'] = array(
-				array(
-					'taxonomy' => TB_Post_Types::TAXONOMY_DEST,
-					'field'    => 'slug',
-					'terms'    => $selected_dest,
-				),
-			);
+	/**
+	 * Render the filterable tour catalog (used by `[tour_booking_list]` and Gutenberg block).
+	 *
+	 * @param array $args Catalog options and default filters.
+	 * @return string
+	 */
+	public static function render_tour_catalog( array $args = array() ): string {
+		self::ensure_assets_enqueued();
+
+		$defaults = array(
+			'destination'        => '',
+			'date_from'          => '',
+			'date_to'            => '',
+			'min_price'          => '',
+			'max_price'          => '',
+			'search'             => '',
+			'sort'               => TB_Search_Service::DEFAULT_SORT,
+			'page'               => 1,
+			'per_page'           => 24,
+			'layout'             => 'grid',
+			'columns'            => 3,
+			'show_filters'       => true,
+			'use_query_params'   => true,
+			'wrapper_attributes' => '',
+		);
+		$opts = wp_parse_args( $args, $defaults );
+
+		$layout       = in_array( $opts['layout'], array( 'grid', 'list' ), true ) ? (string) $opts['layout'] : 'grid';
+		$columns      = max( 1, min( 4, absint( $opts['columns'] ) ?: 3 ) );
+		$per_page     = max( 1, min( TB_Search_Service::MAX_PER_PAGE, absint( $opts['per_page'] ) ?: 24 ) );
+		$show_filters = (bool) $opts['show_filters'];
+		$use_get      = (bool) $opts['use_query_params'];
+
+		$destination = trim( (string) $opts['destination'] );
+		$date_from   = trim( (string) $opts['date_from'] );
+		$date_to     = trim( (string) $opts['date_to'] );
+		$min_price   = trim( (string) $opts['min_price'] );
+		$max_price   = trim( (string) $opts['max_price'] );
+		$search      = trim( (string) $opts['search'] );
+		$sort        = TB_Search_Service::validate_sort( (string) $opts['sort'], false );
+		$page        = max( 1, absint( $opts['page'] ) ?: 1 );
+
+		if ( $use_get ) {
+			// phpcs:disable WordPress.Security.NonceVerification.Recommended
+			if ( isset( $_GET['tb_dest'] ) ) {
+				$destination = sanitize_text_field( wp_unslash( $_GET['tb_dest'] ) );
+			}
+			if ( isset( $_GET['tb_date_from'] ) ) {
+				$date_from = sanitize_text_field( wp_unslash( $_GET['tb_date_from'] ) );
+			}
+			if ( isset( $_GET['tb_date_to'] ) ) {
+				$date_to = sanitize_text_field( wp_unslash( $_GET['tb_date_to'] ) );
+			}
+			if ( isset( $_GET['tb_min_price'] ) ) {
+				$min_price = sanitize_text_field( wp_unslash( $_GET['tb_min_price'] ) );
+			}
+			if ( isset( $_GET['tb_max_price'] ) ) {
+				$max_price = sanitize_text_field( wp_unslash( $_GET['tb_max_price'] ) );
+			}
+			if ( isset( $_GET['tb_q'] ) ) {
+				$search = sanitize_text_field( wp_unslash( $_GET['tb_q'] ) );
+			}
+			if ( isset( $_GET['tb_sort'] ) ) {
+				$sort = TB_Search_Service::validate_sort( sanitize_text_field( wp_unslash( $_GET['tb_sort'] ) ), false );
+			}
+			if ( isset( $_GET['tb_page'] ) ) {
+				$page = max( 1, absint( wp_unslash( $_GET['tb_page'] ) ) );
+			}
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		}
 
-		$query        = new WP_Query( $query_args );
-		$posts        = is_array( $query->posts ) ? $query->posts : array();
-		$tour_ids     = array_map( static fn( WP_Post $p ): int => (int) $p->ID, $posts );
-		$departures   = TB_Booking_Service::get_departures_for_tours( $tour_ids, false );
+		$search_result = TB_Search_Service::search(
+			array(
+				'destination' => $destination,
+				'date_from'   => $date_from,
+				'date_to'     => $date_to,
+				'min_price'   => $min_price,
+				'max_price'   => $max_price,
+				'search'      => $search,
+				'sort'        => $sort,
+				'strict_sort' => false,
+				'page'        => $page,
+				'per_page'    => $per_page,
+			)
+		);
+
+		$validation_error = '';
+		$tours            = array();
+		$total            = 0;
+		$total_pages      = 0;
+
+		if ( is_wp_error( $search_result ) ) {
+			$validation_error = $search_result->get_error_message();
+		} else {
+			$tours       = $search_result['tours'];
+			$total       = (int) $search_result['total'];
+			$total_pages = (int) $search_result['total_pages'];
+			$page        = (int) $search_result['page'];
+		}
+
 		$destinations = get_terms(
 			array(
 				'taxonomy'   => TB_Post_Types::TAXONOMY_DEST,
 				'hide_empty' => true,
 			)
 		);
+		if ( is_wp_error( $destinations ) || ! is_array( $destinations ) ) {
+			$destinations = array();
+		}
 
-		$cards = array();
-		foreach ( $posts as $post ) {
-			$tid        = (int) $post->ID;
-			$meta       = TB_Post_Types::get_editorial_meta( $tid );
-			$tour_deps  = $departures[ $tid ] ?? array();
-			$min_price  = null;
-			$open_count = 0;
-			foreach ( $tour_deps as $d ) {
-				if ( null === $min_price || $d['price_cents'] < $min_price ) {
-					$min_price = (int) $d['price_cents'];
+		$instance_id  = 'tb-cat-' . ( ++self::$catalog_instance );
+		$filter_keys  = array( 'tb_dest', 'tb_date_from', 'tb_date_to', 'tb_min_price', 'tb_max_price', 'tb_q', 'tb_sort', 'tb_page' );
+		$reset_url    = remove_query_arg( $filter_keys );
+		if ( '' === $reset_url ) {
+			$reset_url = home_url( '/' );
+		}
+
+		$sort_labels = array(
+			'date_asc'   => __( 'Soonest Departure', 'tour-booking' ),
+			'price_asc'  => __( 'Price: Low to High', 'tour-booking' ),
+			'price_desc' => __( 'Price: High to Low', 'tour-booking' ),
+			'title_asc'  => __( 'Title: A–Z', 'tour-booking' ),
+		);
+
+		$selected_dest_slug = '';
+		if ( '' !== $destination ) {
+			if ( ctype_digit( $destination ) ) {
+				$matched_term = get_term_by( 'id', (int) $destination, TB_Post_Types::TAXONOMY_DEST );
+				if ( $matched_term instanceof WP_Term ) {
+					$selected_dest_slug = $matched_term->slug;
 				}
-				if ( ! $d['is_sold_out'] ) {
-					$open_count++;
-				}
+			} else {
+				$selected_dest_slug = strtolower( $destination );
 			}
-			$cards[] = array(
-				'id'            => $tid,
-				'title'         => get_the_title( $post ),
-				'permalink'     => (string) get_permalink( $tid ),
-				'destinations'  => TB_Post_Types::get_destinations( $tid ),
-				'duration_days' => (int) $meta['duration_days'],
-				'excerpt'       => has_excerpt( $post ) ? get_the_excerpt( $post ) : wp_trim_words( wp_strip_all_tags( $post->post_content ), 22 ),
-				'min_price'     => $min_price,
-				'open_count'    => $open_count,
-			);
 		}
 
 		return TB_Templates::render(
 			'frontend/tours-catalog.php',
 			array(
-				'destinations'  => $destinations,
-				'selected_dest' => $selected_dest,
-				'cards'         => $cards,
+				'opts'               => $opts,
+				'layout'             => $layout,
+				'columns'            => $columns,
+				'per_page'           => $per_page,
+				'show_filters'       => $show_filters,
+				'instance_id'        => $instance_id,
+				'reset_url'          => $reset_url,
+				'destinations'       => $destinations,
+				'selected_dest_slug' => $selected_dest_slug,
+				'destination'        => $destination,
+				'date_from'          => $date_from,
+				'date_to'            => $date_to,
+				'min_price'          => $min_price,
+				'max_price'          => $max_price,
+				'search'             => $search,
+				'sort'               => $sort,
+				'sort_labels'        => $sort_labels,
+				'validation_error'   => $validation_error,
+				'tours'              => $tours,
+				'total'              => $total,
+				'total_pages'        => $total_pages,
+				'page'               => $page,
 			),
 			true
 		);

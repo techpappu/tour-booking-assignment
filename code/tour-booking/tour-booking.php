@@ -21,9 +21,11 @@ require_once TB_PLUGIN_DIR . 'includes/class-database.php';
 require_once TB_PLUGIN_DIR . 'includes/class-post-types.php';
 require_once TB_PLUGIN_DIR . 'includes/class-templates.php';
 require_once TB_PLUGIN_DIR . 'includes/class-booking-service.php';
+require_once TB_PLUGIN_DIR . 'includes/class-search-service.php';
 require_once TB_PLUGIN_DIR . 'includes/class-admin.php';
 require_once TB_PLUGIN_DIR . 'includes/class-rest-api.php';
 require_once TB_PLUGIN_DIR . 'includes/class-frontend.php';
+require_once TB_PLUGIN_DIR . 'includes/class-blocks.php';
 
 /**
  * Plugin activation hook: create tables, register CPT/taxonomy, and flush rewrite rules.
@@ -49,3 +51,4 @@ TB_Post_Types::init();
 TB_Admin::init();
 TB_REST_API::init();
 TB_Frontend::init();
+TB_Blocks::init();

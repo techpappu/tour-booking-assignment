@@ -46,6 +46,16 @@ class TB_REST_API {
 
 		register_rest_route(
 			self::REST_NAMESPACE,
+			'/tours/search',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'search_tours' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
 			'/tours/(?P<id>\d+)',
 			array(
 				'methods'             => WP_REST_Server::READABLE,
@@ -179,32 +189,7 @@ class TB_REST_API {
 	 * Format a tour post + editorial metadata + destinations + departures.
 	 */
 	private static function format_tour( WP_Post $post, array $departures ): array {
-		$meta        = TB_Post_Types::get_editorial_meta( $post->ID );
-		$min_price   = null;
-		foreach ( $departures as $dep ) {
-			if ( 'active' === $dep['status'] && ( null === $min_price || $dep['price_cents'] < $min_price ) ) {
-				$min_price = (int) $dep['price_cents'];
-			}
-		}
-
-		$thumb_url = get_the_post_thumbnail_url( $post->ID, 'medium_large' );
-
-		return array(
-			'id'                  => (int) $post->ID,
-			'title'               => get_the_title( $post ),
-			'slug'                => $post->post_name,
-			'excerpt'             => has_excerpt( $post ) ? get_the_excerpt( $post ) : wp_trim_words( wp_strip_all_tags( $post->post_content ), 28 ),
-			'description'         => wp_strip_all_tags( $post->post_content ),
-			'permalink'           => get_permalink( $post ),
-			'thumbnail_url'       => $thumb_url ? $thumb_url : '',
-			'duration_days'       => $meta['duration_days'],
-			'meeting_point'       => $meta['meeting_point'],
-			'highlights'          => $meta['highlights'],
-			'destinations'        => TB_Post_Types::get_destinations( $post->ID ),
-			'min_price_cents'     => $min_price,
-			'min_price_formatted' => null !== $min_price ? TB_Booking_Service::format_price_cents( $min_price ) : null,
-			'departures'          => $departures,
-		);
+		return TB_Search_Service::format_tour_item( $post, $departures );
 	}
 
 	/**
@@ -290,6 +275,39 @@ class TB_REST_API {
 				'per_page' => $per_page,
 			)
 		);
+	}
+
+	/**
+	 * GET /tours/search
+	 */
+	public static function search_tours( WP_REST_Request $request ) {
+		$search_param = $request->get_param( 'search' );
+		if ( null === $search_param ) {
+			$search_param = $request->get_param( 'q' );
+		}
+
+		$result = TB_Search_Service::search(
+			array(
+				'destination'     => $request->get_param( 'destination' ),
+				'date_from'       => $request->get_param( 'date_from' ),
+				'date_to'         => $request->get_param( 'date_to' ),
+				'min_price'       => $request->get_param( 'min_price' ),
+				'max_price'       => $request->get_param( 'max_price' ),
+				'min_price_cents' => $request->get_param( 'min_price_cents' ),
+				'max_price_cents' => $request->get_param( 'max_price_cents' ),
+				'search'          => $search_param,
+				'sort'            => $request->get_param( 'sort' ),
+				'strict_sort'     => true,
+				'page'            => $request->get_param( 'page' ) ?? 1,
+				'per_page'        => $request->get_param( 'per_page' ) ?? TB_Search_Service::DEFAULT_PER_PAGE,
+			)
+		);
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return rest_ensure_response( $result );
 	}
 
 	/**

@@ -16,16 +16,18 @@ docker compose up --build
 On a clean clone or unzip, this single command automatically:
 1. Starts `mysql:8.0` (`db`) and builds `wordpress:php8.3-apache` (`docker/Dockerfile`) with OPcache, WP-CLI, and WooCommerce pre-installed.
 2. Installs WordPress core automatically on first boot (`admin` / `password`), configures `/%postname%/` permalinks and `.htaccess`, and activates `code/tour-booking` (plus WooCommerce).
-3. Executes `fixtures/seed.php` idempotently so 7 Bangladesh & regional destinations, 14 tours, 43 departures, `/browse-tours/`, and sample booking `TB-SEED-0001` are ready immediately.
+3. Executes `fixtures/seed.php` idempotently so 7 Bangladesh & regional destinations, 14 tours, 43 departures, `/browse-tours/`, `/featured-sylhet-tours/`, and sample booking `TB-SEED-0001` are ready immediately.
 
 ## Endpoints & Demo Credentials
 - **Site URL:** `http://127.0.0.1:8080`
 - **Tour Archive:** `http://127.0.0.1:8080/tours/`
 - **Tour Catalog Page:** `http://127.0.0.1:8080/browse-tours/`
+- **Gutenberg Block Demo Page:** `http://127.0.0.1:8080/featured-sylhet-tours/`
 - **Admin Bookings:** `http://127.0.0.1:8080/wp-admin/admin.php?page=tour-bookings`
 - **Admin Login:** `admin` / `password`
 
-## Running the Task 0 Test Suite
+## Running the Automated Test Suites
 ```bash
 node tests/task-0.test.mjs
+node tests/task-1.test.mjs
 ```
