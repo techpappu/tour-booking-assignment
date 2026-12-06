@@ -37,6 +37,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<option value="cancelled" <?php selected( $status_filter, 'cancelled' ); ?>><?php esc_html_e( 'Cancelled', 'tour-booking' ); ?></option>
 			<option value="refunded" <?php selected( $status_filter, 'refunded' ); ?>><?php esc_html_e( 'Refunded', 'tour-booking' ); ?></option>
 			<option value="expired" <?php selected( $status_filter, 'expired' ); ?>><?php esc_html_e( 'Expired', 'tour-booking' ); ?></option>
+			<option value="sync_conflict" <?php selected( $status_filter, 'sync_conflict' ); ?>><?php esc_html_e( 'Sync Conflict', 'tour-booking' ); ?></option>
+			<option value="refund_required" <?php selected( $status_filter, 'refund_required' ); ?>><?php esc_html_e( 'Refund Required', 'tour-booking' ); ?></option>
 		</select>
 		<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php esc_attr_e( 'Ref, name, or email...', 'tour-booking' ); ?>" />
 		<button type="submit" class="button"><?php esc_html_e( 'Filter', 'tour-booking' ); ?></button>
@@ -79,7 +81,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 						<td><?php echo esc_html( $booking['customer_email'] ); ?></td>
 						<td><?php echo esc_html( (string) $booking['seats'] ); ?></td>
 						<td><?php echo esc_html( $booking['total_formatted'] ); ?></td>
-						<td><code><?php echo esc_html( $booking['status'] ); ?></code></td>
+						<td>
+							<code><?php echo esc_html( $booking['status'] ); ?></code>
+							<?php if ( ! empty( $booking['sync_status'] ) && 'local' !== $booking['sync_status'] ) : ?>
+								<br /><small><?php echo esc_html( 'sync: ' . $booking['sync_status'] ); ?></small>
+							<?php endif; ?>
+						</td>
 						<td>
 							<?php if ( $wc_order instanceof WC_Order ) : ?>
 								<a href="<?php echo esc_url( $wc_order->get_edit_order_url() ); ?>">#<?php echo esc_html( $wc_order->get_order_number() ); ?></a>

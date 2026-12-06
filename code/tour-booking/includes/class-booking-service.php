@@ -17,8 +17,8 @@ class TB_Booking_Service {
 	const HOLD_TTL_SECONDS          = 900;
 
 	const HOLDING_STATUSES         = array( 'confirmed', 'pending_payment' );
-	const RELEASED_STATUSES        = array( 'cancelled', 'refunded', 'expired' );
-	const ALLOWED_BOOKING_STATUSES = array( 'confirmed', 'pending_payment', 'cancelled', 'refunded', 'expired' );
+	const RELEASED_STATUSES        = array( 'cancelled', 'refunded', 'expired', 'sync_conflict', 'refund_required' );
+	const ALLOWED_BOOKING_STATUSES = array( 'confirmed', 'pending_payment', 'cancelled', 'refunded', 'expired', 'sync_conflict', 'refund_required' );
 	const ALLOWED_DEP_STATUSES     = array( 'active', 'inactive', 'cancelled' );
 
 	/**
@@ -163,6 +163,9 @@ class TB_Booking_Service {
 
 		$user_id         = isset( $options['user_id'] ) ? absint( $options['user_id'] ) : get_current_user_id();
 		$wc_order_id     = isset( $options['wc_order_id'] ) ? absint( $options['wc_order_id'] ) : 0;
+		$sync_status     = isset( $options['sync_status'] ) ? sanitize_key( (string) $options['sync_status'] ) : 'local';
+		$custom_ref      = isset( $options['booking_ref'] ) ? strtoupper( sanitize_text_field( trim( (string) $options['booking_ref'] ) ) ) : '';
+		$custom_ref      = preg_match( '/^[A-Z0-9\-]{4,32}$/', $custom_ref ) ? $custom_ref : '';
 		$hold_expires_at = null;
 		if ( ! empty( $options['hold_expires_at'] ) ) {
 			$hold_expires_at = self::normalize_datetime_utc( (string) $options['hold_expires_at'] );
@@ -259,7 +262,7 @@ class TB_Booking_Service {
 		$inserted   = false;
 		$booking_id = 0;
 		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
-			$booking_ref = self::generate_booking_ref();
+			$booking_ref = ( 0 === $attempt && '' !== $custom_ref ) ? $custom_ref : self::generate_booking_ref();
 			$insert_data = array(
 				'booking_ref'      => $booking_ref,
 				'departure_id'     => $departure_id,
@@ -274,10 +277,11 @@ class TB_Booking_Service {
 				'status'           => $initial_status,
 				'notes'            => $notes,
 				'wc_order_id'      => $wc_order_id,
+				'sync_status'      => $sync_status,
 				'created_at'       => $now,
 				'updated_at'       => $now,
 			);
-			$formats     = array( '%s', '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%s', '%s' );
+			$formats     = array( '%s', '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%s', '%s', '%s' );
 
 			if ( null !== $hold_expires_at ) {
 				$insert_data['hold_expires_at'] = $hold_expires_at;
@@ -309,7 +313,52 @@ class TB_Booking_Service {
 			);
 		}
 
-		return self::get_booking( $booking_id );
+		$created_booking = self::get_booking( $booking_id );
+		$sup_dep_id      = isset( $departure->supplier_departure_id ) ? trim( (string) $departure->supplier_departure_id ) : '';
+		if (
+			$created_booking
+			&& 'confirmed' === $initial_status
+			&& empty( $options['skip_supplier_sync'] )
+			&& '' !== $sup_dep_id
+			&& class_exists( 'TB_Supplier_Sync' )
+			&& TB_Supplier_Sync::is_configured()
+		) {
+			$dep_arr = self::get_departure( $departure_id );
+			$sup_res = $dep_arr ? TB_Supplier_Sync::confirm_booking( $created_booking, $dep_arr ) : array( 'skipped' => true );
+			if ( is_wp_error( $sup_res ) ) {
+				$err_code = $sup_res->get_error_code();
+				$err_data = $sup_res->get_error_data();
+				if ( 'sync_conflict' === $err_code ) {
+					$sup_dep_payload = is_array( $err_data['supplier_departure'] ?? null ) ? $err_data['supplier_departure'] : null;
+					self::mark_booking_sync_conflict( $booking_id, 0, $sup_dep_id, $sup_dep_payload );
+					return new WP_Error(
+						'insufficient_seats',
+						__( 'Not enough seats remaining for this departure at the supplier.', 'tour-booking' ),
+						array( 'status' => 409 )
+					);
+				}
+
+				self::mark_booking_sync_failed_and_release( $booking_id );
+				return $sup_res;
+			}
+
+			if ( ! empty( $sup_res['ok'] ) ) {
+				$wpdb->update(
+					$bookings_table,
+					array(
+						'supplier_booking_id' => (string) ( $sup_res['supplier_booking_id'] ?? '' ),
+						'sync_status'         => 'confirmed',
+						'updated_at'          => gmdate( 'Y-m-d H:i:s' ),
+					),
+					array( 'id' => $booking_id ),
+					array( '%s', '%s', '%s' ),
+					array( '%d' )
+				);
+				$created_booking = self::get_booking( $booking_id );
+			}
+		}
+
+		return $created_booking;
 	}
 
 	/**
@@ -473,18 +522,21 @@ class TB_Booking_Service {
 			return self::get_booking( $booking_id );
 		}
 
-		$was_holding = in_array( $booking->status, self::HOLDING_STATUSES, true );
-		$will_hold   = in_array( $status, self::HOLDING_STATUSES, true );
-		$now         = gmdate( 'Y-m-d H:i:s' );
+		$was_holding         = in_array( $booking->status, self::HOLDING_STATUSES, true );
+		$will_hold           = in_array( $status, self::HOLDING_STATUSES, true );
+		$prev_sup_booking_id = (string) ( $booking->supplier_booking_id ?? '' );
+		$prev_sync_status    = (string) ( $booking->sync_status ?? 'local' );
+		$departure_id        = (int) $booking->departure_id;
+		$now                 = gmdate( 'Y-m-d H:i:s' );
 
 		if ( $was_holding && ! $will_hold ) {
-			$released = self::release_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+			$released = self::release_seats_in_tx( $departure_id, (int) $booking->seats, $now );
 			if ( is_wp_error( $released ) ) {
 				TB_Database::rollback();
 				return $released;
 			}
 		} elseif ( ! $was_holding && $will_hold ) {
-			$reserved = self::reserve_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+			$reserved = self::reserve_seats_in_tx( $departure_id, (int) $booking->seats, $now );
 			if ( is_wp_error( $reserved ) ) {
 				TB_Database::rollback();
 				return $reserved;
@@ -520,7 +572,77 @@ class TB_Booking_Service {
 			);
 		}
 
-		return self::get_booking( $booking_id );
+		$updated_booking = self::get_booking( $booking_id );
+
+		if (
+			$updated_booking
+			&& $was_holding
+			&& ! $will_hold
+			&& in_array( $status, array( 'cancelled', 'refunded' ), true )
+			&& ( 'confirmed' === $prev_sync_status || '' !== $prev_sup_booking_id )
+			&& class_exists( 'TB_Supplier_Sync' )
+			&& TB_Supplier_Sync::is_configured()
+		) {
+			$dep = self::get_departure( $departure_id );
+			if ( $dep && '' !== (string) ( $dep['supplier_departure_id'] ?? '' ) ) {
+				$rel = TB_Supplier_Sync::release_booking( $updated_booking, $dep );
+				if ( ! is_wp_error( $rel ) && ! empty( $rel['ok'] ) ) {
+					$wpdb->update(
+						$bookings_table,
+						array(
+							'sync_status' => 'released',
+							'updated_at'  => gmdate( 'Y-m-d H:i:s' ),
+						),
+						array( 'id' => $booking_id ),
+						array( '%s', '%s' ),
+						array( '%d' )
+					);
+					$updated_booking = self::get_booking( $booking_id );
+				}
+			}
+		}
+
+		if (
+			$updated_booking
+			&& 'confirmed' === $status
+			&& 'confirmed' !== $prev_sync_status
+			&& class_exists( 'TB_Supplier_Sync' )
+			&& TB_Supplier_Sync::is_configured()
+		) {
+			$dep = self::get_departure( $departure_id );
+			if ( $dep && '' !== (string) ( $dep['supplier_departure_id'] ?? '' ) ) {
+				$sup_res = TB_Supplier_Sync::confirm_booking( $updated_booking, $dep );
+				if ( is_wp_error( $sup_res ) ) {
+					if ( 'sync_conflict' === $sup_res->get_error_code() ) {
+						$err_data        = $sup_res->get_error_data();
+						$sup_dep_payload = is_array( $err_data['supplier_departure'] ?? null ) ? $err_data['supplier_departure'] : null;
+						self::mark_booking_sync_conflict( $booking_id, 0, (string) $dep['supplier_departure_id'], $sup_dep_payload );
+						return new WP_Error(
+							'sync_conflict',
+							__( 'Supplier returned 409 Conflict during booking confirmation.', 'tour-booking' ),
+							array( 'status' => 409 )
+						);
+					}
+					return $sup_res;
+				}
+				if ( ! empty( $sup_res['ok'] ) ) {
+					$wpdb->update(
+						$bookings_table,
+						array(
+							'supplier_booking_id' => (string) ( $sup_res['supplier_booking_id'] ?? '' ),
+							'sync_status'         => 'confirmed',
+							'updated_at'          => gmdate( 'Y-m-d H:i:s' ),
+						),
+						array( 'id' => $booking_id ),
+						array( '%s', '%s', '%s' ),
+						array( '%d' )
+					);
+					$updated_booking = self::get_booking( $booking_id );
+				}
+			}
+		}
+
+		return $updated_booking;
 	}
 
 	/**
@@ -708,9 +830,118 @@ class TB_Booking_Service {
 	}
 
 	/**
+	 * Transition a booking to `sync_conflict`, release any local held seats,
+	 * optionally sync the local departure from supplier payload, and bump conflict count.
+	 *
+	 * @return array|null
+	 */
+	public static function mark_booking_sync_conflict(
+		int $booking_id,
+		int $order_id = 0,
+		string $supplier_dep_id = '',
+		?array $supplier_dep_payload = null
+	): ?array {
+		global $wpdb;
+
+		$booking_id     = absint( $booking_id );
+		$bookings_table = TB_Database::bookings_table();
+		$now            = gmdate( 'Y-m-d H:i:s' );
+
+		if ( $booking_id > 0 && TB_Database::begin_transaction() ) {
+			$lock_clause = TB_Database::is_sqlite() ? '' : ' FOR UPDATE';
+			$booking     = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT * FROM {$bookings_table} WHERE id = %d{$lock_clause}",
+					$booking_id
+				)
+			);
+
+			if ( $booking ) {
+				$was_holding = in_array( $booking->status, self::HOLDING_STATUSES, true );
+				$update_data = array(
+					'status'          => 'sync_conflict',
+					'sync_status'     => 'sync_conflict',
+					'hold_expires_at' => null,
+					'updated_at'      => $now,
+				);
+				$formats     = array( '%s', '%s', '%s', '%s' );
+
+				if ( $order_id > 0 ) {
+					$update_data['wc_order_id'] = $order_id;
+					$formats[]                  = '%d';
+				}
+
+				$wpdb->update(
+					$bookings_table,
+					$update_data,
+					array( 'id' => $booking_id ),
+					$formats,
+					array( '%d' )
+				);
+
+				if ( $was_holding ) {
+					self::release_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+				}
+			}
+
+			TB_Database::commit();
+		}
+
+		if ( '' !== $supplier_dep_id && is_array( $supplier_dep_payload ) && class_exists( 'TB_Supplier_Sync' ) ) {
+			TB_Supplier_Sync::sync_departure_from_payload( $supplier_dep_id, $supplier_dep_payload, true );
+		}
+
+		if ( class_exists( 'TB_Supplier_Sync' ) ) {
+			TB_Supplier_Sync::increment_conflict_count();
+		}
+
+		return $booking_id > 0 ? self::get_booking( $booking_id ) : null;
+	}
+
+	/**
+	 * Release local seat hold and mark a direct booking as failed when supplier cannot confirm.
+	 */
+	private static function mark_booking_sync_failed_and_release( int $booking_id ): void {
+		global $wpdb;
+
+		$booking_id     = absint( $booking_id );
+		$bookings_table = TB_Database::bookings_table();
+		$now            = gmdate( 'Y-m-d H:i:s' );
+
+		if ( $booking_id <= 0 || ! TB_Database::begin_transaction() ) {
+			return;
+		}
+
+		$lock_clause = TB_Database::is_sqlite() ? '' : ' FOR UPDATE';
+		$booking     = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$bookings_table} WHERE id = %d{$lock_clause}",
+				$booking_id
+			)
+		);
+
+		if ( $booking && in_array( $booking->status, self::HOLDING_STATUSES, true ) ) {
+			$wpdb->update(
+				$bookings_table,
+				array(
+					'status'      => 'cancelled',
+					'sync_status' => 'sync_failed',
+					'updated_at'  => $now,
+				),
+				array( 'id' => $booking_id ),
+				array( '%s', '%s', '%s' ),
+				array( '%d' )
+			);
+			self::release_seats_in_tx( (int) $booking->departure_id, (int) $booking->seats, $now );
+		}
+
+		TB_Database::commit();
+	}
+
+	/**
 	 * Idempotently confirm a booking upon WooCommerce payment/order completion.
 	 * Handles active holds without double-counting seats and attempts atomic re-hold
-	 * if the hold had already expired.
+	 * if the hold had already expired. Synchronizes confirmation with external supplier when linked.
 	 *
 	 * @return array|WP_Error
 	 */
@@ -726,7 +957,8 @@ class TB_Booking_Service {
 		// If the hold clock already elapsed while pending_payment, expire it cleanly first so seats re-enter pool before re-hold.
 		self::expire_hold_by_id( $booking_id );
 
-		$bookings_table = TB_Database::bookings_table();
+		$bookings_table   = TB_Database::bookings_table();
+		$departures_table = TB_Database::departures_table();
 		if ( ! TB_Database::begin_transaction() ) {
 			return new WP_Error( 'transaction_failed', __( 'Could not start database transaction.', 'tour-booking' ), array( 'status' => 500 ) );
 		}
@@ -771,11 +1003,11 @@ class TB_Booking_Service {
 			return self::get_booking( $booking_id );
 		}
 
-		if ( in_array( $booking->status, array( 'cancelled', 'refunded' ), true ) ) {
+		if ( in_array( $booking->status, array( 'cancelled', 'refunded', 'sync_conflict', 'refund_required' ), true ) ) {
 			TB_Database::rollback();
 			return new WP_Error(
 				'booking_already_cancelled',
-				__( 'Cancelled or refunded bookings cannot be confirmed.', 'tour-booking' ),
+				__( 'Cancelled, refunded, or conflicted bookings cannot be confirmed.', 'tour-booking' ),
 				array( 'status' => 409 )
 			);
 		}
@@ -792,13 +1024,48 @@ class TB_Booking_Service {
 			}
 		}
 
-		// Pending payment (still active) or successfully re-held expired booking: transition to confirmed.
-		$updated = $wpdb->query(
+		$departure = $wpdb->get_row(
+			$wpdb->prepare( "SELECT * FROM {$departures_table} WHERE id = %d", (int) $booking->departure_id )
+		);
+
+		$sup_dep_id             = ( $departure && ! empty( $departure->supplier_departure_id ) ) ? trim( (string) $departure->supplier_departure_id ) : '';
+		$needs_supplier_confirm = ( '' !== $sup_dep_id && class_exists( 'TB_Supplier_Sync' ) && TB_Supplier_Sync::is_configured() );
+
+		if ( ! $needs_supplier_confirm ) {
+			// Local-only departure: transition directly to confirmed inside transaction.
+			$updated = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE {$bookings_table}
+					 SET status = 'confirmed',
+					     wc_order_id = %d,
+					     hold_expires_at = NULL,
+					     updated_at = %s
+					 WHERE id = %d",
+					$order_id,
+					$now,
+					$booking_id
+				)
+			);
+
+			if ( false === $updated ) {
+				TB_Database::rollback();
+				return new WP_Error( 'booking_update_failed', __( 'Failed to confirm booking.', 'tour-booking' ), array( 'status' => 500 ) );
+			}
+
+			if ( ! TB_Database::commit() ) {
+				TB_Database::rollback();
+				return new WP_Error( 'transaction_commit_failed', __( 'Failed to commit confirmation.', 'tour-booking' ), array( 'status' => 500 ) );
+			}
+
+			return self::get_booking( $booking_id );
+		}
+
+		// Persist order link and pending_payment state before releasing DB lock for outbound supplier HTTP call.
+		$wpdb->query(
 			$wpdb->prepare(
 				"UPDATE {$bookings_table}
-				 SET status = 'confirmed',
+				 SET status = 'pending_payment',
 				     wc_order_id = %d,
-				     hold_expires_at = NULL,
 				     updated_at = %s
 				 WHERE id = %d",
 				$order_id,
@@ -807,15 +1074,59 @@ class TB_Booking_Service {
 			)
 		);
 
-		if ( false === $updated ) {
-			TB_Database::rollback();
-			return new WP_Error( 'booking_update_failed', __( 'Failed to confirm booking.', 'tour-booking' ), array( 'status' => 500 ) );
-		}
-
 		if ( ! TB_Database::commit() ) {
 			TB_Database::rollback();
-			return new WP_Error( 'transaction_commit_failed', __( 'Failed to commit confirmation.', 'tour-booking' ), array( 'status' => 500 ) );
+			return new WP_Error( 'transaction_commit_failed', __( 'Failed to prepare confirmation.', 'tour-booking' ), array( 'status' => 500 ) );
 		}
+
+		$booking_arr = self::get_booking( $booking_id );
+		$dep_arr     = self::get_departure( (int) $booking->departure_id );
+		$sup_res     = ( $booking_arr && $dep_arr )
+			? TB_Supplier_Sync::confirm_booking( $booking_arr, $dep_arr )
+			: array( 'skipped' => true );
+
+		if ( is_wp_error( $sup_res ) ) {
+			if ( 'sync_conflict' === $sup_res->get_error_code() ) {
+				$err_data         = $sup_res->get_error_data();
+				$sup_dep_payload  = is_array( $err_data['supplier_departure'] ?? null ) ? $err_data['supplier_departure'] : null;
+				$conflict_booking = self::mark_booking_sync_conflict( $booking_id, $order_id, $sup_dep_id, $sup_dep_payload );
+				return new WP_Error(
+					'sync_conflict',
+					__( 'Supplier returned 409 Conflict: last seat(s) were sold by another channel.', 'tour-booking' ),
+					array(
+						'status'  => 409,
+						'booking' => $conflict_booking,
+					)
+				);
+			}
+
+			$wpdb->update(
+				$bookings_table,
+				array(
+					'sync_status' => 'sync_failed',
+					'updated_at'  => gmdate( 'Y-m-d H:i:s' ),
+				),
+				array( 'id' => $booking_id ),
+				array( '%s', '%s' ),
+				array( '%d' )
+			);
+			return $sup_res;
+		}
+
+		$wpdb->update(
+			$bookings_table,
+			array(
+				'status'              => 'confirmed',
+				'wc_order_id'         => $order_id,
+				'hold_expires_at'     => null,
+				'supplier_booking_id' => sanitize_text_field( (string) ( $sup_res['supplier_booking_id'] ?? '' ) ),
+				'sync_status'         => 'confirmed',
+				'updated_at'          => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array( 'id' => $booking_id ),
+			array( '%s', '%d', '%s', '%s', '%s', '%s' ),
+			array( '%d' )
+		);
 
 		return self::get_booking( $booking_id );
 	}
@@ -901,20 +1212,23 @@ class TB_Booking_Service {
 		$is_past      = ( false === $dep_ts ) ? true : ( $dep_ts <= time() );
 
 		return array(
-			'id'              => (int) $row->id,
-			'tour_id'         => (int) $row->tour_id,
-			'departure_date'  => $row->departure_date,
-			'price_cents'     => (int) $row->price_cents,
-			'price_formatted' => self::format_price_cents( (int) $row->price_cents ),
-			'capacity'        => $capacity,
-			'booked_seats'    => $booked_seats,
-			'remaining_seats' => $remaining,
-			'is_sold_out'     => ( 0 === $remaining ),
-			'is_past'         => $is_past,
-			'status'          => $row->status,
-			'version'         => (int) $row->version,
-			'created_at'      => $row->created_at,
-			'updated_at'      => $row->updated_at,
+			'id'                    => (int) $row->id,
+			'tour_id'               => (int) $row->tour_id,
+			'departure_date'        => $row->departure_date,
+			'price_cents'           => (int) $row->price_cents,
+			'price_formatted'       => self::format_price_cents( (int) $row->price_cents ),
+			'capacity'              => $capacity,
+			'booked_seats'          => $booked_seats,
+			'remaining_seats'       => $remaining,
+			'is_sold_out'           => ( 0 === $remaining ),
+			'is_past'               => $is_past,
+			'status'                => $row->status,
+			'version'               => (int) $row->version,
+			'supplier_departure_id' => isset( $row->supplier_departure_id ) ? (string) $row->supplier_departure_id : '',
+			'supplier_version'      => isset( $row->supplier_version ) ? (int) $row->supplier_version : 0,
+			'last_synced_at'        => $row->last_synced_at ?? null,
+			'created_at'            => $row->created_at,
+			'updated_at'            => $row->updated_at,
 		);
 	}
 
@@ -924,26 +1238,29 @@ class TB_Booking_Service {
 	public static function format_booking( object $row ): array {
 		$tour_title = isset( $row->tour_title ) ? (string) $row->tour_title : get_the_title( (int) $row->tour_id );
 		return array(
-			'id'               => (int) $row->id,
-			'booking_ref'      => $row->booking_ref,
-			'departure_id'     => (int) $row->departure_id,
-			'tour_id'          => (int) $row->tour_id,
-			'tour_title'       => $tour_title,
-			'departure_date'   => isset( $row->departure_date ) ? $row->departure_date : null,
-			'user_id'          => (int) $row->user_id,
-			'customer_name'    => $row->customer_name,
-			'customer_email'   => $row->customer_email,
-			'customer_phone'   => $row->customer_phone,
-			'seats'            => (int) $row->seats,
-			'unit_price_cents' => (int) $row->unit_price_cents,
-			'total_cents'      => (int) $row->total_cents,
-			'total_formatted'  => self::format_price_cents( (int) $row->total_cents ),
-			'status'           => $row->status,
-			'notes'            => (string) ( $row->notes ?? '' ),
-			'wc_order_id'      => isset( $row->wc_order_id ) ? (int) $row->wc_order_id : 0,
-			'hold_expires_at'  => $row->hold_expires_at,
-			'created_at'       => $row->created_at,
-			'updated_at'       => $row->updated_at,
+			'id'                  => (int) $row->id,
+			'booking_ref'         => $row->booking_ref,
+			'departure_id'        => (int) $row->departure_id,
+			'tour_id'             => (int) $row->tour_id,
+			'tour_title'          => $tour_title,
+			'departure_date'      => isset( $row->departure_date ) ? $row->departure_date : null,
+			'user_id'             => (int) $row->user_id,
+			'customer_name'       => $row->customer_name,
+			'customer_email'      => $row->customer_email,
+			'customer_phone'      => $row->customer_phone,
+			'seats'               => (int) $row->seats,
+			'unit_price_cents'    => (int) $row->unit_price_cents,
+			'total_cents'         => (int) $row->total_cents,
+			'total_formatted'     => self::format_price_cents( (int) $row->total_cents ),
+			'status'              => $row->status,
+			'notes'               => (string) ( $row->notes ?? '' ),
+			'wc_order_id'         => isset( $row->wc_order_id ) ? (int) $row->wc_order_id : 0,
+			'hold_expires_at'     => $row->hold_expires_at,
+			'supplier_hold_id'    => isset( $row->supplier_hold_id ) ? (string) $row->supplier_hold_id : '',
+			'supplier_booking_id' => isset( $row->supplier_booking_id ) ? (string) $row->supplier_booking_id : '',
+			'sync_status'         => isset( $row->sync_status ) ? (string) $row->sync_status : 'local',
+			'created_at'          => $row->created_at,
+			'updated_at'          => $row->updated_at,
 		);
 	}
 
@@ -960,6 +1277,23 @@ class TB_Booking_Service {
 
 		$table = TB_Database::departures_table();
 		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $departure_id ) );
+
+		return $row ? self::format_departure( $row ) : null;
+	}
+
+	/**
+	 * Get a single departure by external supplier_departure_id.
+	 */
+	public static function get_departure_by_supplier_id( string $supplier_departure_id ): ?array {
+		global $wpdb;
+
+		$supplier_departure_id = sanitize_text_field( trim( $supplier_departure_id ) );
+		if ( '' === $supplier_departure_id ) {
+			return null;
+		}
+
+		$table = TB_Database::departures_table();
+		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE supplier_departure_id = %s", $supplier_departure_id ) );
 
 		return $row ? self::format_departure( $row ) : null;
 	}
@@ -1055,23 +1389,33 @@ class TB_Booking_Service {
 			return new WP_Error( 'invalid_status', __( 'Invalid departure status.', 'tour-booking' ), array( 'status' => 400 ) );
 		}
 
-		$now   = gmdate( 'Y-m-d H:i:s' );
-		$table = TB_Database::departures_table();
+		$now              = gmdate( 'Y-m-d H:i:s' );
+		$table            = TB_Database::departures_table();
+		$sup_dep_id       = isset( $data['supplier_departure_id'] ) ? substr( sanitize_text_field( trim( (string) $data['supplier_departure_id'] ) ), 0, 64 ) : '';
+		$sup_version      = isset( $data['supplier_version'] ) ? max( 0, (int) $data['supplier_version'] ) : ( '' !== $sup_dep_id ? 1 : 0 );
+		$insert_data      = array(
+			'tour_id'               => $tour_id,
+			'departure_date'        => $departure_date,
+			'price_cents'           => $price_cents,
+			'capacity'              => $capacity,
+			'booked_seats'          => $booked_seats,
+			'status'                => $status,
+			'version'               => 1,
+			'supplier_departure_id' => $sup_dep_id,
+			'supplier_version'      => $sup_version,
+			'created_at'            => $now,
+			'updated_at'            => $now,
+		);
+		$insert_formats   = array( '%d', '%s', '%d', '%d', '%d', '%s', '%d', '%s', '%d', '%s', '%s' );
+		if ( '' !== $sup_dep_id ) {
+			$insert_data['last_synced_at'] = $now;
+			$insert_formats[]              = '%s';
+		}
 
 		$inserted = $wpdb->insert(
 			$table,
-			array(
-				'tour_id'        => $tour_id,
-				'departure_date' => $departure_date,
-				'price_cents'    => $price_cents,
-				'capacity'       => $capacity,
-				'booked_seats'   => $booked_seats,
-				'status'         => $status,
-				'version'        => 1,
-				'created_at'     => $now,
-				'updated_at'     => $now,
-			),
-			array( '%d', '%s', '%d', '%d', '%d', '%s', '%d', '%s', '%s' )
+			$insert_data,
+			$insert_formats
 		);
 
 		if ( false === $inserted || $wpdb->insert_id <= 0 ) {
@@ -1142,6 +1486,16 @@ class TB_Booking_Service {
 			}
 			$fields['status'] = $status;
 			$formats[]        = '%s';
+		}
+
+		if ( array_key_exists( 'supplier_departure_id', $data ) ) {
+			$fields['supplier_departure_id'] = substr( sanitize_text_field( trim( (string) $data['supplier_departure_id'] ) ), 0, 64 );
+			$formats[]                       = '%s';
+		}
+
+		if ( array_key_exists( 'supplier_version', $data ) ) {
+			$fields['supplier_version'] = max( 0, (int) $data['supplier_version'] );
+			$formats[]                  = '%d';
 		}
 
 		if ( empty( $fields ) ) {

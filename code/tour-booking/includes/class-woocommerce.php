@@ -284,6 +284,27 @@ class TB_WooCommerce {
 		$hold_expires_at = gmdate( 'Y-m-d H:i:s', time() + $hold_seconds );
 		$effective_uid   = $user_id > 0 ? $user_id : get_current_user_id();
 
+		// Pre-hold live supplier check when departure is synced with an external supplier.
+		$dep_id_int = absint( $departure_id );
+		if (
+			$dep_id_int > 0
+			&& ! is_bool( $seats )
+			&& ! is_array( $seats )
+			&& ! is_object( $seats )
+			&& false !== filter_var( $seats, FILTER_VALIDATE_INT )
+			&& (int) $seats >= TB_Booking_Service::MIN_SEATS
+			&& class_exists( 'TB_Supplier_Sync' )
+			&& TB_Supplier_Sync::is_configured()
+		) {
+			$dep_check = TB_Booking_Service::get_departure( $dep_id_int );
+			if ( $dep_check && '' !== (string) ( $dep_check['supplier_departure_id'] ?? '' ) ) {
+				$avail = TB_Supplier_Sync::check_live_availability( $dep_check, (int) $seats );
+				if ( is_wp_error( $avail ) ) {
+					return $avail;
+				}
+			}
+		}
+
 		$booking = TB_Booking_Service::create_booking(
 			$departure_id,
 			$seats,
@@ -795,7 +816,10 @@ class TB_WooCommerce {
 			return;
 		}
 
-		if ( 'yes' === $wc_order->get_meta( '_tb_bookings_confirmed' ) ) {
+		if (
+			'yes' === $wc_order->get_meta( '_tb_bookings_confirmed' )
+			|| 'yes' === $wc_order->get_meta( '_tb_sync_conflict' )
+		) {
 			return;
 		}
 
@@ -806,27 +830,77 @@ class TB_WooCommerce {
 
 		$confirmed_refs = array();
 		$has_error      = false;
+		$has_conflict   = false;
+		$conflict_notes = array();
 
 		foreach ( $booking_ids as $bid ) {
 			$res = TB_Booking_Service::confirm_booking_from_wc_order( $bid, (int) $wc_order->get_id() );
 			if ( is_wp_error( $res ) ) {
 				$has_error = true;
-				$wc_order->update_meta_data( '_tb_refund_required', 'yes' );
-				$wc_order->add_order_note(
-					sprintf(
+				if ( 'sync_conflict' === $res->get_error_code() ) {
+					$has_conflict     = true;
+					$conflict_notes[] = sprintf(
 						/* translators: 1: booking ID, 2: error reason */
-						__( 'Tour booking #%1$d could not be confirmed (%2$s). Status marked refund_required.', 'tour-booking' ),
+						__( 'Supplier sync conflict on booking #%1$d (%2$s). Booking marked sync_conflict and requires refund.', 'tour-booking' ),
 						$bid,
 						$res->get_error_message()
-					)
-				);
+					);
+				} else {
+					$wc_order->update_meta_data( '_tb_refund_required', 'yes' );
+					$wc_order->add_order_note(
+						sprintf(
+							/* translators: 1: booking ID, 2: error reason */
+							__( 'Tour booking #%1$d could not be confirmed (%2$s). Status marked refund_required.', 'tour-booking' ),
+							$bid,
+							$res->get_error_message()
+						)
+					);
+				}
 			} else {
 				$confirmed_refs[] = $res['booking_ref'];
 			}
 		}
 
 		$wc_order->update_meta_data( '_tb_booking_ids', $booking_ids );
-		if ( ! $has_error ) {
+
+		if ( $has_conflict ) {
+			$wc_order->update_meta_data( '_tb_sync_conflict', 'yes' );
+			$wc_order->update_meta_data( '_tb_refund_required', 'yes' );
+			$wc_order->update_meta_data( '_tb_bookings_released', 'yes' );
+			$wc_order->save();
+
+			$refund_status = 'manual_refund_required';
+			$remaining     = (float) $wc_order->get_remaining_refund_amount();
+			if ( $remaining > 0 && function_exists( 'wc_create_refund' ) ) {
+				$refund = wc_create_refund(
+					array(
+						'amount'         => $remaining,
+						'reason'         => __( 'Supplier inventory sync conflict (last seat sold by external agency).', 'tour-booking' ),
+						'order_id'       => (int) $wc_order->get_id(),
+						'refund_payment' => true,
+						'restock_items'  => false,
+					)
+				);
+				if ( is_wp_error( $refund ) ) {
+					$refund_status    = 'manual_refund_required';
+					$conflict_notes[] = sprintf(
+						/* translators: %s: refund error message */
+						__( 'Automatic refund unavailable (%s); _tb_refund_status set to manual_refund_required.', 'tour-booking' ),
+						$refund->get_error_message()
+					);
+				} else {
+					$refund_status    = 'refunded';
+					$conflict_notes[] = sprintf(
+						/* translators: %d: WooCommerce refund ID */
+						__( 'Automatic WooCommerce refund #%d created for sync conflict.', 'tour-booking' ),
+						$refund->get_id()
+					);
+				}
+			}
+
+			$wc_order->update_meta_data( '_tb_refund_status', $refund_status );
+			$wc_order->add_order_note( implode( ' ', $conflict_notes ) );
+		} elseif ( ! $has_error ) {
 			$wc_order->update_meta_data( '_tb_bookings_confirmed', 'yes' );
 			if ( ! empty( $confirmed_refs ) ) {
 				$wc_order->add_order_note(

@@ -28,6 +28,11 @@ class TB_Admin {
 
 		add_action( 'admin_post_tb_admin_departure_action', array( __CLASS__, 'handle_departure_action' ) );
 		add_action( 'admin_post_nopriv_tb_admin_departure_action', array( __CLASS__, 'handle_nopriv_unauthorized' ) );
+
+		add_action( 'admin_post_tb_admin_sync_now', array( __CLASS__, 'handle_sync_now' ) );
+		add_action( 'admin_post_nopriv_tb_admin_sync_now', array( __CLASS__, 'handle_nopriv_unauthorized' ) );
+
+		add_action( 'admin_notices', array( __CLASS__, 'render_conflict_admin_notice' ) );
 	}
 
 	/**
@@ -223,6 +228,15 @@ class TB_Admin {
 			'tour-bookings-departures',
 			array( __CLASS__, 'render_departures_page' )
 		);
+
+		add_submenu_page(
+			'tour-bookings',
+			__( 'Supplier Sync', 'tour-booking' ),
+			__( 'Supplier Sync', 'tour-booking' ),
+			'manage_options',
+			'tour-bookings-sync',
+			array( __CLASS__, 'render_sync_page' )
+		);
 	}
 
 	/**
@@ -365,6 +379,113 @@ class TB_Admin {
 
 		$msg = ( $res && ! is_wp_error( $res ) ) ? 'saved' : 'error';
 		wp_safe_redirect( add_query_arg( array( 'page' => 'tour-bookings-departures', 'tb_msg' => $msg ), admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	/**
+	 * Display admin notice when supplier sync conflicts exist.
+	 */
+	public static function render_conflict_admin_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) || ! class_exists( 'TB_Supplier_Sync' ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current_page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		if ( 'tour-bookings-sync' === $current_page ) {
+			return;
+		}
+
+		$conflicts = TB_Booking_Service::get_bookings(
+			array(
+				'status'   => 'sync_conflict',
+				'per_page' => 1,
+			)
+		);
+		$total     = (int) ( $conflicts['total'] ?? 0 );
+		if ( $total <= 0 ) {
+			return;
+		}
+		$sync_url = admin_url( 'admin.php?page=tour-bookings-sync' );
+		?>
+		<div class="notice notice-warning is-dismissible">
+			<p>
+				<?php
+				echo wp_kses_post(
+					sprintf(
+						/* translators: 1: conflict count, 2: Supplier Sync admin URL */
+						__( '<strong>Tour Booking Supplier Sync:</strong> %1$d booking(s) have unresolved inventory sync conflicts requiring review or refund. <a href="%2$s">Review Supplier Sync</a>', 'tour-booking' ),
+						$total,
+						esc_url( $sync_url )
+					)
+				);
+				?>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render admin Supplier Sync page (`admin.php?page=tour-bookings-sync`).
+	 */
+	public static function render_sync_page(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Forbidden.', 'tour-booking' ), 403 );
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$sync_msg = isset( $_GET['tb_sync'] ) ? sanitize_key( wp_unslash( $_GET['tb_sync'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$checked_count = isset( $_GET['checked'] ) ? absint( wp_unslash( $_GET['checked'] ) ) : 0;
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$reconciled_count = isset( $_GET['reconciled'] ) ? absint( wp_unslash( $_GET['reconciled'] ) ) : 0;
+
+		$health       = class_exists( 'TB_Supplier_Sync' ) ? TB_Supplier_Sync::get_supplier_health() : array( 'configured' => false, 'reachable' => false, 'url' => '' );
+		$conflict_res = TB_Booking_Service::get_bookings( array( 'status' => 'sync_conflict', 'per_page' => 50 ) );
+		$refund_res   = TB_Booking_Service::get_bookings( array( 'status' => 'refund_required', 'per_page' => 50 ) );
+		$conflicts    = array_merge( $conflict_res['items'] ?? array(), $refund_res['items'] ?? array() );
+		$logs_res     = class_exists( 'TB_Supplier_Sync' ) ? TB_Supplier_Sync::get_sync_logs( array( 'per_page' => 50 ) ) : array( 'items' => array(), 'total' => 0 );
+		$logs         = $logs_res['items'] ?? array();
+
+		TB_Templates::output(
+			'admin/supplier-sync-page.php',
+			array(
+				'sync_msg'         => $sync_msg,
+				'checked_count'    => $checked_count,
+				'reconciled_count' => $reconciled_count,
+				'health'           => $health,
+				'conflicts'        => $conflicts,
+				'logs'             => $logs,
+			)
+		);
+	}
+
+	/**
+	 * Handle manual admin "Sync Now" reconciliation trigger via admin-post.php.
+	 */
+	public static function handle_sync_now(): void {
+		self::require_manage_options();
+		check_admin_referer( 'tb_admin_sync_now', 'tb_nonce' );
+
+		$res = class_exists( 'TB_Supplier_Sync' )
+			? TB_Supplier_Sync::reconcile_all()
+			: new WP_Error( 'sync_unavailable', 'Sync unavailable' );
+
+		if ( is_wp_error( $res ) ) {
+			wp_safe_redirect( add_query_arg( array( 'page' => 'tour-bookings-sync', 'tb_sync' => 'error' ), admin_url( 'admin.php' ) ) );
+			exit;
+		}
+
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'       => 'tour-bookings-sync',
+					'tb_sync'    => 'ok',
+					'checked'    => (int) ( $res['checked'] ?? 0 ),
+					'reconciled' => (int) ( $res['reconciled'] ?? 0 ),
+				),
+				admin_url( 'admin.php' )
+			)
+		);
 		exit;
 	}
 

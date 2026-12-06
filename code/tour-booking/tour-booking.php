@@ -23,6 +23,7 @@ if ( ! defined( 'TB_CANCELLATION_WINDOW_HOURS' ) ) {
 require_once TB_PLUGIN_DIR . 'includes/class-database.php';
 require_once TB_PLUGIN_DIR . 'includes/class-post-types.php';
 require_once TB_PLUGIN_DIR . 'includes/class-templates.php';
+require_once TB_PLUGIN_DIR . 'includes/class-supplier-sync.php';
 require_once TB_PLUGIN_DIR . 'includes/class-booking-service.php';
 require_once TB_PLUGIN_DIR . 'includes/class-search-service.php';
 require_once TB_PLUGIN_DIR . 'includes/class-woocommerce.php';
@@ -62,8 +63,10 @@ register_activation_hook( TB_PLUGIN_FILE, 'tb_activate_plugin' );
 function tb_deactivate_plugin(): void {
 	if ( function_exists( 'as_unschedule_all_actions' ) && class_exists( 'ActionScheduler' ) && ActionScheduler::is_initialized() ) {
 		as_unschedule_all_actions( TB_WooCommerce::CRON_EXPIRE_HOLDS_HOOK, array(), 'tour-booking' );
+		as_unschedule_all_actions( TB_Supplier_Sync::CRON_RECONCILE_HOOK, array(), 'tour-booking' );
 	}
 	wp_clear_scheduled_hook( TB_WooCommerce::CRON_EXPIRE_HOLDS_HOOK );
+	wp_clear_scheduled_hook( TB_Supplier_Sync::CRON_RECONCILE_HOOK );
 	flush_rewrite_rules();
 }
 register_deactivation_hook( TB_PLUGIN_FILE, 'tb_deactivate_plugin' );
@@ -71,6 +74,7 @@ register_deactivation_hook( TB_PLUGIN_FILE, 'tb_deactivate_plugin' );
 // Bootstrap modular plugin services.
 TB_Database::init();
 TB_Post_Types::init();
+TB_Supplier_Sync::init();
 TB_WooCommerce::init();
 TB_Admin::init();
 TB_REST_API::init();

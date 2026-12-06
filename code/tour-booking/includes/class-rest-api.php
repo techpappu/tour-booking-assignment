@@ -180,6 +180,36 @@ class TB_REST_API {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/supplier/webhook',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'supplier_webhook' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/admin/sync-now',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => array( __CLASS__, 'check_admin_permission' ),
+				'callback'            => array( __CLASS__, 'admin_sync_now' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/admin/sync-logs',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => array( __CLASS__, 'check_admin_permission' ),
+				'callback'            => array( __CLASS__, 'admin_sync_logs' ),
+			)
+		);
 	}
 
 	/**
@@ -302,15 +332,17 @@ class TB_REST_API {
 
 		return rest_ensure_response(
 			array(
-				'ok'              => true,
-				'woocommerce'     => class_exists( 'WooCommerce' ),
-				'hpos_enabled'    => $hpos_enabled,
-				'hpos_compatible' => $hpos_compatible,
-				'db_version'      => (string) get_option( TB_Database::OPTION_DB_VERSION, '' ),
-				'seeded'          => (bool) get_option( 'tb_seeded_v1', false ),
-				'db_ready'        => $db_ready,
-				'tour_count'      => $tour_count,
-				'departure_count' => $departure_count,
+				'ok'                  => true,
+				'woocommerce'         => class_exists( 'WooCommerce' ),
+				'hpos_enabled'        => $hpos_enabled,
+				'hpos_compatible'     => $hpos_compatible,
+				'supplier_configured' => class_exists( 'TB_Supplier_Sync' ) && TB_Supplier_Sync::is_configured(),
+				'supplier_conflicts'  => class_exists( 'TB_Supplier_Sync' ) ? TB_Supplier_Sync::get_conflict_count() : 0,
+				'db_version'          => (string) get_option( TB_Database::OPTION_DB_VERSION, '' ),
+				'seeded'              => (bool) get_option( 'tb_seeded_v1', false ),
+				'db_ready'            => $db_ready,
+				'tour_count'          => $tour_count,
+				'departure_count'     => $departure_count,
 			)
 		);
 	}
@@ -704,6 +736,12 @@ class TB_REST_API {
 		if ( null !== $request->get_param( 'status' ) ) {
 			$data['status'] = (string) $request->get_param( 'status' );
 		}
+		if ( null !== $request->get_param( 'supplier_departure_id' ) ) {
+			$data['supplier_departure_id'] = (string) $request->get_param( 'supplier_departure_id' );
+		}
+		if ( null !== $request->get_param( 'supplier_version' ) ) {
+			$data['supplier_version'] = $request->get_param( 'supplier_version' );
+		}
 
 		if ( $dep_id > 0 ) {
 			$res = TB_Booking_Service::update_departure( $dep_id, $data );
@@ -719,6 +757,58 @@ class TB_REST_API {
 			return $res;
 		}
 		return new WP_REST_Response( array( 'departure' => $res ), 201 );
+	}
+
+	/**
+	 * POST /supplier/webhook
+	 */
+	public static function supplier_webhook( WP_REST_Request $request ) {
+		if ( ! class_exists( 'TB_Supplier_Sync' ) ) {
+			return new WP_Error( 'sync_unavailable', __( 'Supplier sync module unavailable.', 'tour-booking' ), array( 'status' => 503 ) );
+		}
+		return TB_Supplier_Sync::handle_webhook( $request );
+	}
+
+	/**
+	 * POST /admin/sync-now
+	 */
+	public static function admin_sync_now() {
+		if ( ! class_exists( 'TB_Supplier_Sync' ) ) {
+			return new WP_Error( 'sync_unavailable', __( 'Supplier sync module unavailable.', 'tour-booking' ), array( 'status' => 503 ) );
+		}
+		$res = TB_Supplier_Sync::reconcile_all();
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		return rest_ensure_response( $res );
+	}
+
+	/**
+	 * GET /admin/sync-logs
+	 */
+	public static function admin_sync_logs( WP_REST_Request $request ): WP_REST_Response {
+		if ( ! class_exists( 'TB_Supplier_Sync' ) ) {
+			return rest_ensure_response( array( 'logs' => array(), 'total' => 0, 'page' => 1, 'per_page' => 50 ) );
+		}
+
+		$res = TB_Supplier_Sync::get_sync_logs(
+			array(
+				'direction'             => (string) ( $request->get_param( 'direction' ) ?? '' ),
+				'status'                => (string) ( $request->get_param( 'status' ) ?? '' ),
+				'supplier_departure_id' => (string) ( $request->get_param( 'supplier_departure_id' ) ?? '' ),
+				'page'                  => max( 1, absint( $request->get_param( 'page' ) ?: 1 ) ),
+				'per_page'              => max( 1, min( 200, absint( $request->get_param( 'per_page' ) ?: 50 ) ) ),
+			)
+		);
+
+		return rest_ensure_response(
+			array(
+				'logs'     => $res['items'],
+				'total'    => $res['total'],
+				'page'     => $res['page'],
+				'per_page' => $res['per_page'],
+			)
+		);
 	}
 }
 

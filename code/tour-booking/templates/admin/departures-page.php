@@ -63,13 +63,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<th><?php esc_html_e( 'Capacity', 'tour-booking' ); ?></th>
 				<th><?php esc_html_e( 'Booked', 'tour-booking' ); ?></th>
 				<th><?php esc_html_e( 'Remaining', 'tour-booking' ); ?></th>
+				<th><?php esc_html_e( 'Supplier ID / Ver', 'tour-booking' ); ?></th>
 				<th><?php esc_html_e( 'Status', 'tour-booking' ); ?></th>
 				<th><?php esc_html_e( 'Action', 'tour-booking' ); ?></th>
 			</tr>
 		</thead>
 		<tbody>
 			<?php if ( empty( $departures ) ) : ?>
-				<tr><td colspan="9"><?php esc_html_e( 'No departures found.', 'tour-booking' ); ?></td></tr>
+				<tr><td colspan="10"><?php esc_html_e( 'No departures found.', 'tour-booking' ); ?></td></tr>
 			<?php else : ?>
 				<?php foreach ( $departures as $dep ) : ?>
 					<tr>
@@ -80,6 +81,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 						<td><?php echo esc_html( (string) $dep['capacity'] ); ?></td>
 						<td><?php echo esc_html( (string) $dep['booked_seats'] ); ?></td>
 						<td><?php echo esc_html( (string) $dep['remaining_seats'] ); ?></td>
+						<td>
+							<?php if ( '' !== (string) ( $dep['supplier_departure_id'] ?? '' ) ) : ?>
+								<code><?php echo esc_html( $dep['supplier_departure_id'] ); ?></code>
+								(v<?php echo esc_html( (string) ( $dep['supplier_version'] ?? 0 ) ); ?>)
+							<?php else : ?>
+								—
+							<?php endif; ?>
+						</td>
 						<td><code><?php echo esc_html( $dep['status'] ); ?></code></td>
 						<td>
 							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">

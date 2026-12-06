@@ -14,7 +14,7 @@ class TB_Database {
 	/**
 	 * Current schema version.
 	 */
-	const DB_VERSION = '1.1.0';
+	const DB_VERSION = '1.2.0';
 
 	/**
 	 * Option name storing installed schema version.
@@ -42,6 +42,22 @@ class TB_Database {
 	public static function bookings_table(): string {
 		global $wpdb;
 		return $wpdb->prefix . 'tb_bookings';
+	}
+
+	/**
+	 * Get inbound webhook deduplication table name.
+	 */
+	public static function webhook_events_table(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'tb_webhook_events';
+	}
+
+	/**
+	 * Get supplier sync logs table name.
+	 */
+	public static function sync_logs_table(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'tb_sync_logs';
 	}
 
 	/**
@@ -103,18 +119,27 @@ class TB_Database {
 	}
 
 	/**
-	 * Check whether both custom tables exist.
+	 * Check whether all custom tables exist.
 	 */
 	public static function tables_exist(): bool {
 		global $wpdb;
 
 		$departures = self::departures_table();
 		$bookings   = self::bookings_table();
+		$webhooks   = self::webhook_events_table();
+		$logs       = self::sync_logs_table();
 
 		$dep_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $departures ) );
 		$bk_exists  = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $bookings ) );
+		$wh_exists  = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $webhooks ) );
+		$log_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $logs ) );
 
-		return ( $dep_exists === $departures && $bk_exists === $bookings );
+		return (
+			$dep_exists === $departures
+			&& $bk_exists === $bookings
+			&& $wh_exists === $webhooks
+			&& $log_exists === $logs
+		);
 	}
 
 	/**
@@ -125,9 +150,11 @@ class TB_Database {
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-		$charset_collate  = $wpdb->get_charset_collate();
-		$departures_table = self::departures_table();
-		$bookings_table   = self::bookings_table();
+		$charset_collate      = $wpdb->get_charset_collate();
+		$departures_table     = self::departures_table();
+		$bookings_table       = self::bookings_table();
+		$webhook_events_table = self::webhook_events_table();
+		$sync_logs_table      = self::sync_logs_table();
 
 		$sql_departures = "CREATE TABLE {$departures_table} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -138,11 +165,15 @@ class TB_Database {
 			booked_seats int(10) unsigned NOT NULL DEFAULT 0,
 			status varchar(20) NOT NULL DEFAULT 'active',
 			version int(10) unsigned NOT NULL DEFAULT 1,
+			supplier_departure_id varchar(64) NOT NULL DEFAULT '',
+			supplier_version bigint(20) unsigned NOT NULL DEFAULT 0,
+			last_synced_at datetime DEFAULT NULL,
 			created_at datetime NOT NULL,
 			updated_at datetime NOT NULL,
 			PRIMARY KEY  (id),
 			KEY tour_date (tour_id, departure_date),
-			KEY search_idx (status, departure_date, price_cents, capacity, booked_seats)
+			KEY search_idx (status, departure_date, price_cents, capacity, booked_seats),
+			KEY supplier_dep_id (supplier_departure_id)
 		) {$charset_collate};";
 
 		$sql_bookings = "CREATE TABLE {$bookings_table} (
@@ -161,6 +192,9 @@ class TB_Database {
 			notes text NULL,
 			wc_order_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			hold_expires_at datetime DEFAULT NULL,
+			supplier_hold_id varchar(64) NOT NULL DEFAULT '',
+			supplier_booking_id varchar(64) NOT NULL DEFAULT '',
+			sync_status varchar(32) NOT NULL DEFAULT 'local',
 			created_at datetime NOT NULL,
 			updated_at datetime NOT NULL,
 			PRIMARY KEY  (id),
@@ -168,11 +202,43 @@ class TB_Database {
 			KEY departure_id (departure_id),
 			KEY user_id (user_id),
 			KEY wc_order_id (wc_order_id),
-			KEY status_expires (status, hold_expires_at)
+			KEY status_expires (status, hold_expires_at),
+			KEY sync_status (sync_status)
+		) {$charset_collate};";
+
+		$sql_webhook_events = "CREATE TABLE {$webhook_events_table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			event_id varchar(96) NOT NULL,
+			event_type varchar(64) NOT NULL DEFAULT '',
+			supplier_departure_id varchar(64) NOT NULL DEFAULT '',
+			supplier_version bigint(20) unsigned NOT NULL DEFAULT 0,
+			payload_hash varchar(64) NOT NULL DEFAULT '',
+			status varchar(32) NOT NULL DEFAULT 'processed',
+			created_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY event_id (event_id),
+			KEY supplier_dep (supplier_departure_id)
+		) {$charset_collate};";
+
+		$sql_sync_logs = "CREATE TABLE {$sync_logs_table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			direction varchar(16) NOT NULL,
+			action varchar(64) NOT NULL,
+			supplier_departure_id varchar(64) NOT NULL DEFAULT '',
+			booking_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			http_status int(10) unsigned NOT NULL DEFAULT 0,
+			status varchar(32) NOT NULL,
+			message text NULL,
+			created_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			KEY direction_status (direction, status),
+			KEY created_at (created_at)
 		) {$charset_collate};";
 
 		dbDelta( $sql_departures );
 		dbDelta( $sql_bookings );
+		dbDelta( $sql_webhook_events );
+		dbDelta( $sql_sync_logs );
 	}
 
 	/**

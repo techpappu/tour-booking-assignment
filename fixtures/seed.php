@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 if ( ! function_exists( 'tb_run_fixture_seed' ) ) {
 	/**
-	 * Seed destinations, tours, departures, sample booking, and catalog page idempotently.
+	 * Seed destinations, tours, departures, sample bookings, and catalog page idempotently.
 	 */
 	function tb_run_fixture_seed(): void {
 		global $wpdb, $wp_rewrite;
@@ -114,13 +114,14 @@ if ( ! function_exists( 'tb_run_fixture_seed' ) ) {
 						);
 
 						if ( 0 === $existing_dep_count && is_array( $tour['departures'] ?? null ) ) {
-							foreach ( $tour['departures'] as $dep ) {
-								$offset_days  = (int) ( $dep['offset_days'] ?? 7 );
-								$hour_utc     = max( 0, min( 23, (int) ( $dep['hour_utc'] ?? 9 ) ) );
-								$price_cents  = max( 0, (int) ( $dep['price_cents'] ?? 10000 ) );
-								$capacity     = max( 1, (int) ( $dep['capacity'] ?? 10 ) );
-								$booked_seats = max( 0, min( $capacity, (int) ( $dep['booked_seats'] ?? 0 ) ) );
-								$status       = sanitize_key( (string) ( $dep['status'] ?? 'active' ) );
+							foreach ( $tour['departures'] as $dep_index => $dep ) {
+								$offset_days     = (int) ( $dep['offset_days'] ?? 7 );
+								$hour_utc        = max( 0, min( 23, (int) ( $dep['hour_utc'] ?? 9 ) ) );
+								$price_cents     = max( 0, (int) ( $dep['price_cents'] ?? 10000 ) );
+								$capacity        = max( 1, (int) ( $dep['capacity'] ?? 10 ) );
+								$booked_seats    = max( 0, min( $capacity, (int) ( $dep['booked_seats'] ?? 0 ) ) );
+								$status          = sanitize_key( (string) ( $dep['status'] ?? 'active' ) );
+								$supplier_dep_id = 'sup-' . $slug . '-' . (int) $dep_index;
 
 								$target_day = gmdate( 'Y-m-d', time() + ( $offset_days * DAY_IN_SECONDS ) );
 								$dep_date   = sprintf( '%s %02d:00:00', $target_day, $hour_utc );
@@ -128,11 +129,13 @@ if ( ! function_exists( 'tb_run_fixture_seed' ) ) {
 								$created_dep = TB_Booking_Service::create_departure(
 									$tour_id,
 									array(
-										'departure_date' => $dep_date,
-										'price_cents'    => $price_cents,
-										'capacity'       => $capacity,
-										'booked_seats'   => $booked_seats,
-										'status'         => $status,
+										'departure_date'        => $dep_date,
+										'price_cents'           => $price_cents,
+										'capacity'              => $capacity,
+										'booked_seats'          => $booked_seats,
+										'status'                => $status,
+										'supplier_departure_id' => $supplier_dep_id,
+										'supplier_version'      => 1,
 									)
 								);
 
@@ -363,6 +366,24 @@ if ( ! function_exists( 'tb_run_fixture_seed' ) ) {
 								'booking_ref' => 'TB-SEED-ALICE-0001',
 							)
 						);
+						if ( is_wp_error( $alice_bk ) && 'supplier_sync_failed' === $alice_bk->get_error_code() ) {
+							$alice_bk = TB_Booking_Service::create_booking(
+								(int) $target_dep['id'],
+								2,
+								array(
+									'customer_name'  => 'Alice Morgan',
+									'customer_email' => 'alice@example.com',
+									'customer_phone' => '+880-1711-000201',
+									'notes'          => 'Seeded upcoming booking for Alice.',
+								),
+								array(
+									'user_id'            => $alice_id,
+									'status'             => 'confirmed',
+									'booking_ref'        => 'TB-SEED-ALICE-0001',
+									'skip_supplier_sync' => true,
+								)
+							);
+						}
 						if ( ! is_wp_error( $alice_bk ) ) {
 							$alice_bk = TB_Booking_Service::get_booking( (int) $alice_bk['id'] );
 							$order_id = $create_linked_wc_order( $alice_bk, $alice_id, 'processing' );
@@ -444,6 +465,24 @@ if ( ! function_exists( 'tb_run_fixture_seed' ) ) {
 								'booking_ref' => 'TB-SEED-BOB-0001',
 							)
 						);
+						if ( is_wp_error( $bob_bk ) && 'supplier_sync_failed' === $bob_bk->get_error_code() ) {
+							$bob_bk = TB_Booking_Service::create_booking(
+								(int) $target_dep['id'],
+								1,
+								array(
+									'customer_name'  => 'Bob Bennett',
+									'customer_email' => 'bob@example.com',
+									'customer_phone' => '+880-1711-000301',
+									'notes'          => 'Seeded upcoming booking for Bob.',
+								),
+								array(
+									'user_id'            => $bob_id,
+									'status'             => 'confirmed',
+									'booking_ref'        => 'TB-SEED-BOB-0001',
+									'skip_supplier_sync' => true,
+								)
+							);
+						}
 						if ( ! is_wp_error( $bob_bk ) ) {
 							$bob_bk   = TB_Booking_Service::get_booking( (int) $bob_bk['id'] );
 							$order_id = $create_linked_wc_order( $bob_bk, $bob_id, 'processing' );
@@ -458,6 +497,59 @@ if ( ! function_exists( 'tb_run_fixture_seed' ) ) {
 			TB_WooCommerce::add_my_account_endpoint();
 			flush_rewrite_rules( false );
 			update_option( 'tb_seeded_wc_v2', 1 );
+		}
+
+		// Idempotent supplier mapping upgrade pass for pre-Task-3 databases (Task 3).
+		if ( ! get_option( 'tb_seeded_supplier_v1' ) ) {
+			$data_file = __DIR__ . '/tours-data.json';
+			if ( file_exists( $data_file ) ) {
+				$raw  = file_get_contents( $data_file );
+				$data = is_string( $raw ) ? json_decode( $raw, true ) : null;
+				if ( is_array( $data ) && is_array( $data['tours'] ?? null ) ) {
+					$departures_table = TB_Database::departures_table();
+					$now              = gmdate( 'Y-m-d H:i:s' );
+					foreach ( $data['tours'] as $tour ) {
+						$slug = sanitize_title( (string) ( $tour['slug'] ?? '' ) );
+						if ( '' === $slug ) {
+							continue;
+						}
+						$post = get_page_by_path( $slug, OBJECT, TB_Post_Types::POST_TYPE );
+						if ( ! ( $post instanceof WP_Post ) ) {
+							continue;
+						}
+						$rows = $wpdb->get_results(
+							$wpdb->prepare(
+								"SELECT id, supplier_departure_id, supplier_version FROM {$departures_table} WHERE tour_id = %d ORDER BY id ASC",
+								(int) $post->ID
+							)
+						);
+						if ( ! is_array( $rows ) ) {
+							continue;
+						}
+						$fixture_deps = is_array( $tour['departures'] ?? null ) ? $tour['departures'] : array();
+						foreach ( $rows as $idx => $row ) {
+							if ( ! isset( $fixture_deps[ $idx ] ) ) {
+								continue;
+							}
+							if ( '' === trim( (string) $row->supplier_departure_id ) ) {
+								$sup_id = 'sup-' . $slug . '-' . (int) $idx;
+								$wpdb->update(
+									$departures_table,
+									array(
+										'supplier_departure_id' => $sup_id,
+										'supplier_version'      => max( 1, (int) $row->supplier_version ),
+										'last_synced_at'        => $now,
+									),
+									array( 'id' => (int) $row->id ),
+									array( '%s', '%d', '%s' ),
+									array( '%d' )
+								);
+							}
+						}
+					}
+				}
+			}
+			update_option( 'tb_seeded_supplier_v1', 1 );
 		}
 	}
 }

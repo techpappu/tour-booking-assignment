@@ -19,6 +19,28 @@ services:
       retries: 45
       start_period: 5s
 
+  mock-supplier:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["node", "/app/mock-supplier/server.mjs"]
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: 4000
+      WP_WEBHOOK_URL: http://wordpress/wp-json/tour-booking/v1/supplier/webhook
+      TB_SUPPLIER_WEBHOOK_SECRET: ${TB_SUPPLIER_WEBHOOK_SECRET:-tb-dev-webhook-secret}
+      TB_SUPPLIER_API_KEY: ${TB_SUPPLIER_API_KEY:-tb-dev-supplier-key}
+    ports:
+      - "${TB_SUPPLIER_PORT:-4000}:4000"
+    volumes:
+      - ./mock-supplier:/app/mock-supplier:ro
+      - ./fixtures:/app/fixtures:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
   wordpress:
     build:
       context: ./docker
@@ -26,6 +48,8 @@ services:
     restart: unless-stopped
     depends_on:
       db:
+        condition: service_healthy
+      mock-supplier:
         condition: service_healthy
     ports:
       - "${TB_WP_PORT:-8080}:80"
@@ -36,12 +60,24 @@ services:
       WORDPRESS_DB_NAME: ${TB_DB_NAME:-wordpress}
       WORDPRESS_DEBUG: 1
       TB_WP_PORT: ${TB_WP_PORT:-8080}
+      TB_SUPPLIER_URL: http://mock-supplier:4000
+      TB_SUPPLIER_WEBHOOK_SECRET: ${TB_SUPPLIER_WEBHOOK_SECRET:-tb-dev-webhook-secret}
+      TB_SUPPLIER_API_KEY: ${TB_SUPPLIER_API_KEY:-tb-dev-supplier-key}
       WORDPRESS_CONFIG_EXTRA: |
         if ( ! defined( 'WP_DEBUG_LOG' ) ) {
             define( 'WP_DEBUG_LOG', true );
         }
         if ( ! defined( 'WP_DEBUG_DISPLAY' ) ) {
             define( 'WP_DEBUG_DISPLAY', false );
+        }
+        if ( ! defined( 'TB_SUPPLIER_URL' ) && '' !== getenv_docker( 'TB_SUPPLIER_URL', '' ) ) {
+            define( 'TB_SUPPLIER_URL', getenv_docker( 'TB_SUPPLIER_URL', '' ) );
+        }
+        if ( ! defined( 'TB_SUPPLIER_WEBHOOK_SECRET' ) && '' !== getenv_docker( 'TB_SUPPLIER_WEBHOOK_SECRET', '' ) ) {
+            define( 'TB_SUPPLIER_WEBHOOK_SECRET', getenv_docker( 'TB_SUPPLIER_WEBHOOK_SECRET', '' ) );
+        }
+        if ( ! defined( 'TB_SUPPLIER_API_KEY' ) && '' !== getenv_docker( 'TB_SUPPLIER_API_KEY', '' ) ) {
+            define( 'TB_SUPPLIER_API_KEY', getenv_docker( 'TB_SUPPLIER_API_KEY', '' ) );
         }
     volumes:
       - wp_data:/var/www/html

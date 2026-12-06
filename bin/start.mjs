@@ -49,8 +49,9 @@ function main() {
   const fileEnv = loadEnvFile(path.join(ROOT_DIR, '.env'));
   const env = { ...fileEnv, ...process.env };
   const wpPort = env.TB_WP_PORT || '8080';
+  const supplierPort = env.TB_SUPPLIER_PORT || '4000';
 
-  console.log(`[start] Building and starting Docker stack (WordPress=http://127.0.0.1:${wpPort})...`);
+  console.log(`[start] Building and starting Docker stack (WordPress=http://127.0.0.1:${wpPort}, Supplier=http://127.0.0.1:${supplierPort})...`);
 
   const child = spawn('docker', ['compose', 'up', '--build'], {
     cwd: ROOT_DIR,
